@@ -33,17 +33,18 @@ function TeamHierarchy({team}:{team:Team[]}) {
   const parent=group[0].parent_id
   children.set(parent,[...(children.get(parent)??[]),group])
  }
- function branch(group:Team[]):React.ReactElement {
+ function branch(group:Team[],occupiedAncestor=false):React.ReactElement {
   const position=group[0]
   const reports=children.get(position.position_id)??[]
+  const occupied=group.some(row=>row.employee_no)
   return <li key={position.position_id} style={{marginBlock:'0.55rem'}}>
    <strong>{position.position_code} · {display(position.position_title)}</strong>{' '}
-   <small>{position.designation_title?position.designation_id+' · '+position.designation_title:'Designation unassigned'} | {group.map(row=>row.employee_no?row.employee_no+' · '+display(row.full_name):'Vacant').join(', ')}</small>
-   {reports.length>0&&<ul style={{borderLeft:'2px solid #d8e0e8',paddingLeft:'1.4rem',marginBlock:'0.6rem'}}>{reports.map(branch)}</ul>}
+   <small>{position.designation_title?position.designation_id+' · '+position.designation_title:'Designation unassigned'} | {group.map(row=>row.employee_no?row.employee_no+' · '+display(row.full_name):'Vacant').join(', ')}{occupied&&(occupiedAncestor?' · Indirect report':' · Direct report')}</small>
+   {reports.length>0&&<ul style={{borderLeft:'2px solid #d8e0e8',paddingLeft:'1.4rem',marginBlock:'0.6rem'}}>{reports.map(report=>branch(report,occupiedAncestor||occupied))}</ul>}
   </li>
  }
- return <><p>Direct reports are listed first in each branch. Positions underneath them report to that position.</p>
- <ul>{groups.filter(group=>group[0].depth===1).map(branch)}</ul></>
+ return <><p>Positions are nested under their reporting position. An occupied position below a vacancy reports directly to the nearest occupied position above it.</p>
+ <ul>{groups.filter(group=>group[0].depth===1).map(group=>branch(group))}</ul></>
 }
 
 export default function Portal({initialProfile,organisation,organisationUnavailable=false,team,hasTeam,teamUnavailable=false,isAdmin=false,leaveData,msgboxData,showMsgBox,focusedMessage}:{leaveData?:WorkspaceData;msgboxData?:WorkspaceData;showMsgBox:boolean;focusedMessage?:string;isAdmin?:boolean;initialProfile:EmployeeProfile;organisation:EmployeeOrganisation|null;organisationUnavailable?:boolean;team:Team[];hasTeam:boolean;teamUnavailable?:boolean}){

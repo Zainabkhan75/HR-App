@@ -16,7 +16,7 @@ const identity = [
  ['Employee ID','employee_no'], ['Full Name','full_name'], ['Designation','designation'],
  ['Department','department'], ['Location','location'], ['Employment Status','employment_state'],
 ] as const
-const core = [['Reports To','reports_to_text'],['Leaving Date','leaving_date'],
+const core = [['Reports To','reporting_manager'],['Leaving Date','leaving_date'],
  ['Source Record Status','record_status'],['Source / Verification Note','source_note']] as const
 const profileFields = sections.filter(section => section.key !== 'current-payroll')
  .flatMap(section => [...section.labels]).filter(label => label !== 'Reporting to')

@@ -23,7 +23,7 @@ export function occupantLabel(line?:Hierarchy){
 }
 export type EmployeeProfile={
  hierarchy?:Hierarchy
- employee:{employee_no:string;full_name:string;designation:string|null;department:string|null;location:string|null;reports_to_text:string|null;employment_state:string;source_note?:string|null}
+ employee:{employee_no:string;full_name:string;designation:string|null;department:string|null;location:string|null;employment_state:string;source_note?:string|null}
  contacts:Values;personal:Values;employment:Values;rewards:Values;payroll_sep_2026?:Values
  core_updated_at:string;profile_updated_at:string|null
 }
