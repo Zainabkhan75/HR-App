@@ -129,7 +129,7 @@ export default function Directory({email}:{email:string}) {
   const db=browserDb()
   const [options,seats,roles]=await Promise.all([
    db.rpc('my_profile_options'),
-   db.from('positions').select('id,position_code,department_id,designation_id,title,location,reports_to_position_id').order('id'),
+   db.from('positions').select('id,position_code,department_id,designation_id,title,location,reports_to_position_id').is('archived_at',null).order('id'),
    db.from('designations').select('id,title').order('id'),
   ])
   if(!seats.error)setPositions((seats.data??[]) as PositionOption[])

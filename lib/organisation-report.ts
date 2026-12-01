@@ -3,7 +3,8 @@ type Row=Record<string,unknown>
 export type OrganisationSources={employees:Row[];positions:Row[];subDepartments:Row[];departments:Row[];designations:Row[]}
 const s=(v:unknown)=>v==null?'':String(v)
 export function buildOrganisationReport(source:OrganisationSources):ReportTable{
- const positions=new Map(source.positions.map(p=>[s(p.id),p])),subs=new Map(source.subDepartments.map(p=>[s(p.id),p])),depts=new Map(source.departments.map(p=>[s(p.id),p])),roles=new Map(source.designations.map(p=>[s(p.id),p]))
+ const activePositions=source.positions.filter(position=>!position.archived_at)
+ const positions=new Map(activePositions.map(p=>[s(p.id),p])),subs=new Map(source.subDepartments.map(p=>[s(p.id),p])),depts=new Map(source.departments.map(p=>[s(p.id),p])),roles=new Map(source.designations.map(p=>[s(p.id),p]))
  const active=source.employees.filter(e=>e.employment_state==='active'),rows:ReportRow[]=[]
  const occupied=new Set(active.filter(e=>e.position_id!=null).map(e=>s(e.position_id)))
  function emit(issue:string,e?:Row,p?:Row,sub?:Row,detail=''){
@@ -16,7 +17,7 @@ export function buildOrganisationReport(source:OrganisationSources):ReportTable{
   if(!p&&(e.designation||e.department))emit('Legacy text-only assignment',e,undefined,undefined,'Legacy title or department exists without a valid position')
 
  }
- for(const p of source.positions){
+ for(const p of activePositions){
   if(!subs.has(s(p.department_id)))emit('Position without valid sub-department',undefined,p)
   if(!roles.has(s(p.designation_id)))emit('Position without valid designation',undefined,p)
   if(!p.is_reporting_root&&!positions.has(s(p.reports_to_position_id)))emit('Position without valid reporting parent',undefined,p)
@@ -39,7 +40,7 @@ export function buildOrganisationReport(source:OrganisationSources):ReportTable{
   }
  }
  for(const sub of source.subDepartments)if(!depts.has(s(sub.parent_department_id)))emit('Sub-department without valid department',undefined,undefined,sub)
- for(const [label,items,key] of [['Employee name',active,'full_name'],['Position title',source.positions,'position_title'],['Department name',source.departments,'name'],['Sub-department name',source.subDepartments,'name']] as const){
+ for(const [label,items,key] of [['Employee name',active,'full_name'],['Position title',activePositions,'position_title'],['Department name',source.departments,'name'],['Sub-department name',source.subDepartments,'name']] as const){
   const groups=new Map<string,Row[]>();for(const item of items){const name=s(item[key]).trim().toLowerCase();if(name)groups.set(name,[...(groups.get(name)||[]),item])}
   for(const group of groups.values())if(group.length>1)for(const item of group)emit('Duplicate '+label,label==='Employee name'?item:undefined,label==='Position title'?item:undefined,label==='Sub-department name'?item:undefined,s(item[key])+' — review; duplicates may be intentional')
  }

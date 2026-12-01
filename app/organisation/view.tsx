@@ -7,11 +7,18 @@ import {browserDb} from '../../lib/supabase'
 type SubDepartment={id:number;name:string;parent_department_id:string|null}
 type OrganisationDepartment={id:string;name:string}
 type Designation={id:number;title:string;department_id:number|null}
-type Position={id:number;position_code:string|null;title:string;location:string|null;department_id:number|null;designation_id:number|null;reports_to_position_id:number|null}
+type Position={id:number;position_code:string|null;title:string;location:string|null;department_id:number|null;designation_id:number|null;reports_to_position_id:number|null;archived_at:string|null;archive_reason:string|null;is_reporting_root:boolean}
 type Assignment={position_id:number|null;employee_no:string;full_name:string}
+const positionLabel=(position:Position)=>[position.position_code??position.id,position.title].join(' · ')
 
 export default function Organisation(){
  const [positions,setPositions]=useState<Position[]>([])
+ const [archivedPositions,setArchivedPositions]=useState<Position[]>([])
+ const [archiveSearch,setArchiveSearch]=useState('')
+ const [archiveId,setArchiveId]=useState('')
+ const [archiveReason,setArchiveReason]=useState('')
+ const [restorePosition,setRestorePosition]=useState<Position|null>(null)
+ const [restoreParent,setRestoreParent]=useState('')
  const [positionDepartment,setPositionDepartment]=useState('')
  const [positionDesignation,setPositionDesignation]=useState('')
  const [positionTitle,setPositionTitle]=useState('')
@@ -43,13 +50,47 @@ export default function Organisation(){
    db.from('departments').select('id,name,parent_department_id').order('name'),
    db.from('designations').select('id,title,department_id').order('title'),
    db.from('employees').select('position_id,employee_no,full_name').eq('employment_state','active').limit(2000),
-   db.from('positions').select('id,position_code,title,location,department_id,designation_id,reports_to_position_id').order('id'),
+   db.from('positions').select('id,position_code,title,location,department_id,designation_id,reports_to_position_id,archived_at,archive_reason,is_reporting_root').order('id'),
   ])
   if(orgs.error||subs.error||roles.error||people.error||seats.error)throw Error('Could not load organisation records.')
-  setPositions(seats.data)
+  setPositions(seats.data.filter(position=>!position.archived_at))
+  setArchivedPositions(seats.data.filter(position=>position.archived_at))
   setOrganisationDepartments([...orgs.data].sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true})));setSubDepartments(subs.data);setDesignations(roles.data);setAssignments(people.data)
  }
  useEffect(()=>{void load().catch(failure=>setError(failure.message))},[])
+
+ const archivePosition=positions.find(position=>String(position.id)===archiveId)
+ const archiveReports=archivePosition?positions.filter(position=>position.reports_to_position_id===archivePosition.id):[]
+ const archiveOccupied=archivePosition&&assignments.some(assignment=>assignment.position_id===archivePosition.id)
+ const filteredArchive=archivedPositions.filter(position=>positionLabel(position).toLowerCase().includes(archiveSearch.trim().toLowerCase()))
+
+ async function changeArchiveStatus(){
+  if(busy)return
+  setBusy(true);setError('');setNotice('')
+  try{
+   const db=browserDb()
+   if(restorePosition){
+    const {error}=await db.rpc('restore_organisation_position',{
+     p_position_id:restorePosition.id,
+     p_parent_id:restoreParent==='root'?null:Number(restoreParent),
+     p_is_reporting_root:restoreParent==='root',
+    })
+    if(error)throw Error(error.message)
+    setNotice(positionLabel(restorePosition)+' restored.')
+    setRestorePosition(null)
+   }else if(archivePosition){
+    const {error}=await db.rpc('archive_organisation_position',{p_position_id:archivePosition.id,p_reason:archiveReason.trim()})
+    if(error)throw Error(error.message)
+    if(editPositionId===archiveId)setEditPositionId('')
+    if(parentPosition===archiveId)setParentPosition('')
+    if(editParentPosition===archiveId)setEditParentPosition('')
+    setArchiveId('');setArchiveReason('')
+    setNotice(positionLabel(archivePosition)+' archived.')
+   }
+   await load().catch(()=>setError('The change was saved. Refresh to reload the organisation records.'))
+  }catch(failure){setError(failure instanceof Error?failure.message:'Could not change the position status.')}
+  finally{setBusy(false)}
+ }
 
  async function saveChange(){
   if(!editing||!draft.trim()||busy)return
@@ -205,6 +246,40 @@ export default function Organisation(){
     <button disabled={busy||!editPositionId||!editPositionTitle.trim()||!editPositionDepartment||!editPositionDesignation}>Save Position</button>
    </form><p className="muted">Changing a Position updates its Sub-department, mapped Department, Designation and reporting line for every employee assigned to that Position. The Position ID remains unchanged.</p>
   </section>
+  <section className="panel"><h2>Position archive</h2>
+   <form className="bar" onSubmit={event=>{event.preventDefault();void changeArchiveStatus()}}>
+    <label>Position to archive<SearchableSelect value={archiveId} disabled={busy} onChange={event=>{setArchiveId(event.target.value);setArchiveReason('')}}>
+     <option value="">Select active position</option>{positions.map(position=><option key={position.id} value={position.id}>{positionLabel(position)}</option>)}
+    </SearchableSelect></label>
+    <label>Archive reason<input required maxLength={500} value={archiveReason} disabled={busy||!archivePosition} onChange={event=>setArchiveReason(event.target.value)}/></label>
+    <button disabled={busy||!archivePosition||!!archiveOccupied||archiveReports.length>0||!archiveReason.trim()}>Archive position</button>
+   </form>
+   {archiveOccupied&&<p>Move the active employees assigned to this position before archiving it.</p>}
+   {archiveReports.length>0&&<><p>Save new reporting lines for these positions before archiving.</p><ul>{archiveReports.map(position=><li key={position.id}>{positionLabel(position)}</li>)}</ul></>}
+   <h3>Archived positions</h3>
+   <label>Search archive<input value={archiveSearch} onChange={event=>setArchiveSearch(event.target.value)} placeholder="Position ID or title"/></label>
+   {filteredArchive.length===0?<p>{archivedPositions.length?'No archived positions match your search.':'No archived positions.'}</p>:
+    <div className="tablewrap"><table><thead><tr><th>Position</th><th>Archived on</th><th>Reason</th><th>Actions</th></tr></thead>
+     <tbody>{filteredArchive.map(position=><tr key={position.id}>
+      <td>{positionLabel(position)}</td>
+      <td>{new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'Asia/Karachi'}).format(new Date(position.archived_at!))}</td>
+      <td>{position.archive_reason}</td>
+      <td><button className="link" disabled={busy} onClick={()=>{setRestorePosition(position);setRestoreParent('');setError('');setNotice('')}}>Restore</button></td>
+     </tr>)}</tbody>
+    </table></div>}
+  </section>
+  {restorePosition&&<div className="overlay"><section className="dialog" role="dialog" aria-modal="true" aria-label="Restore position">
+   <h2>Restore {positionLabel(restorePosition)}</h2>
+   <p>Confirm where this position reports in the active organisation.</p>
+   {error&&<p className="error" role="alert">{error}</p>}
+   <form onSubmit={event=>{event.preventDefault();void changeArchiveStatus()}}>
+    <label>Reports to<SearchableSelect required value={restoreParent} disabled={busy} onChange={event=>setRestoreParent(event.target.value)}>
+     <option value="">Select reporting position</option><option value="root" disabled={positions.some(position=>position.is_reporting_root)}>Top-level position</option>
+     {positions.map(position=><option key={position.id} value={position.id}>{positionLabel(position)}</option>)}
+    </SearchableSelect></label>
+    <div className="bar"><button disabled={busy||!restoreParent}>Restore position</button><button type="button" className="secondary" disabled={busy} onClick={()=>{setRestorePosition(null);setError('')}}>Cancel</button></div>
+   </form>
+  </section></div>}
   <section className="panel"><h2>Departments</h2>
    <div className="bar"><label>New Department ID<input placeholder="DPT 109" value={newOrgId} disabled={busy} onChange={event=>setNewOrgId(event.target.value)}/></label><label>New Department<input value={newOrgName} disabled={busy} onChange={event=>setNewOrgName(event.target.value)}/></label><button disabled={busy||!newOrgId.trim()||!newOrgName.trim()} onClick={()=>void add('org')}>Add Department</button></div>
    <div className="tablewrap"><table><thead><tr><th>Department ID</th><th>Department</th><th>Sub-departments</th><th>Actions</th></tr></thead><tbody>{organisationDepartments.map(org=><tr key={org.id}><td>{org.id}</td><td>{org.name}</td><td>{subDepartments.filter(sub=>sub.parent_department_id===org.id).length}</td><td><button className="link" disabled={busy} onClick={()=>{setEditing({kind:'org',id:org.id,previous:org.name});setDraft(org.name)}}>Rename</button></td></tr>)}</tbody></table></div>

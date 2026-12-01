@@ -10,7 +10,7 @@ export type DetailRow={employee_id:string;profile:Record<string,unknown>|null;pa
 export type FamilyMember={full_name:string;age:number;date_of_birth?:string;pre_existing_conditions:string;cnic:string}
 export type FamilyRecord={employee_id:string;spouse:FamilyMember|null;children:FamilyMember[]|null;marital_status?:string|null;updated_at:string}
 export type AccountRecord={employee_id:string;user_id:string;username:string;login_email:string;is_active:boolean;must_change_password:boolean}
-export type Snapshot={assignments?:{id:number;position:string;designation:string}[];positionIds?:number[];employees:EmployeeRow[];details:DetailRow[];families?:FamilyRecord[];accounts?:AccountRecord[]}
+export type Snapshot={assignments?:{id:number;position:string;designation:string}[];positionIds?:number[];archivedPositionIds?:number[];employees:EmployeeRow[];details:DetailRow[];families?:FamilyRecord[];accounts?:AccountRecord[]}
 export type FamilyInput={type:'Spouse'|'Child';childNumber:number;replace:boolean;values:Record<string,string>}
 export type UploadRow={action?:'NEW'|'UPDATE';reference?:string;employeeNo:string;name:string;replace:boolean;core:Record<string,string>;profile:Record<string,string>;payroll:Record<string,string>;control?:Record<string,string>;family:FamilyInput[]}
 export type PlannedRow={action:'NEW'|'UPDATE';reference:string;employeeNo:string;name:string;replace:boolean;expectedCoreUpdatedAt:string;expectedDetailsUpdatedAt:string;expectedFamilyUpdatedAt:string|null;core:Record<string,string>;profile:Record<string,string>;payroll:Record<string,string>;control:Record<string,string>;expectedAccount:string;family:FamilyInput[];fill:number;overwrite:number;skipped:number;unchanged:number;changes:{field:string;before:string;after:string;action:'fill'|'replace'|'skip'}[]}
@@ -227,9 +227,13 @@ export function planUpload(rows:UploadRow[],snapshot:Snapshot,fields:Field[]):Pl
  const normalize=(value:unknown)=>cellText(value).toLowerCase().replace(/[^a-z0-9]/g,'')
  const claimed:UploadRow[]=[]
  const positions=new Set(snapshot.positionIds)
+ const archivedPositions=new Set(snapshot.archivedPositionIds)
  for(const row of rows){
   const id=row.core.position_id?.trim()
   if(id && (!/^[0-9]+$/.test(id) || (snapshot.positionIds && !positions.has(Number(id)))))throw Error('Invalid Position ID for '+row.name+': '+id)
+  if(id&&archivedPositions.has(Number(id))&&(row.action==='NEW'||employees.get(row.employeeNo)?.position_id!==Number(id))){
+   throw Error('Position ID '+id+' is archived. Choose an active position for '+row.name+'.')
+  }
  }
  for(const row of rows.filter(r=>r.action==='NEW')){
   if(!row.core.full_name?.trim()||!row.core.position_id?.trim())throw Error(`NEW ${row.name}: name and Position ID are required`)

@@ -19,3 +19,10 @@ test('detects missing mappings, designation and circular reporting without loopi
  const rows=buildOrganisationReport({...source,employees:[],positions:[{id:4,reports_to_position_id:5},{id:5,reports_to_position_id:4}],subDepartments:[{id:2}]}).rows
  for(const issue of ['Circular reporting chain','Position without valid designation','Position without valid sub-department','Sub-department without valid department'])assert.ok(rows.some(r=>r.Issue===issue))
 })
+test('archived positions are excluded and active links to an archived parent are flagged',()=>{
+ const archived={...source.positions[1],archived_at:'2026-12-01T00:00:00Z'}
+ const report=buildOrganisationReport({...source,positions:[source.positions[0],archived,source.positions[2]]})
+ assert.deepEqual(report.rows.map(row=>[row.Issue,row['Position ID']]),[
+  ['Position without valid reporting parent','P3'],
+ ])
+})
