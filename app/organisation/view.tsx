@@ -256,17 +256,19 @@ export default function Organisation(){
    </form>
    {archiveOccupied&&<p>Move the active employees assigned to this position before archiving it.</p>}
    {archiveReports.length>0&&<><p>Save new reporting lines for these positions before archiving.</p><ul>{archiveReports.map(position=><li key={position.id}>{positionLabel(position)}</li>)}</ul></>}
-   <h3>Archived positions</h3>
-   <label>Search archive<input value={archiveSearch} onChange={event=>setArchiveSearch(event.target.value)} placeholder="Position ID or title"/></label>
-   {filteredArchive.length===0?<p>{archivedPositions.length?'No archived positions match your search.':'No archived positions.'}</p>:
-    <div className="tablewrap"><table><thead><tr><th>Position</th><th>Archived on</th><th>Reason</th><th>Actions</th></tr></thead>
-     <tbody>{filteredArchive.map(position=><tr key={position.id}>
-      <td>{positionLabel(position)}</td>
-      <td>{new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'Asia/Karachi'}).format(new Date(position.archived_at!))}</td>
-      <td>{position.archive_reason}</td>
-      <td><button className="link" disabled={busy} onClick={()=>{setRestorePosition(position);setRestoreParent('');setError('');setNotice('')}}>Restore</button></td>
-     </tr>)}</tbody>
-    </table></div>}
+   <details className="panel">
+    <summary><strong>Archived positions</strong></summary>
+    <label>Search archive<input value={archiveSearch} onChange={event=>setArchiveSearch(event.target.value)} placeholder="Position ID or title"/></label>
+    {filteredArchive.length===0?<p>{archivedPositions.length?'No archived positions match your search.':'No archived positions.'}</p>:
+     <div className="tablewrap"><table><thead><tr><th>Position</th><th>Archived on</th><th>Reason</th><th>Actions</th></tr></thead>
+      <tbody>{filteredArchive.map(position=><tr key={position.id}>
+       <td>{positionLabel(position)}</td>
+       <td>{new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'Asia/Karachi'}).format(new Date(position.archived_at!))}</td>
+       <td>{position.archive_reason}</td>
+       <td><button className="link" disabled={busy} onClick={()=>{setRestorePosition(position);setRestoreParent('');setError('');setNotice('')}}>Restore</button></td>
+      </tr>)}</tbody>
+     </table></div>}
+   </details>
   </section>
   {restorePosition&&<div className="overlay"><section className="dialog" role="dialog" aria-modal="true" aria-label="Restore position">
    <h2>Restore {positionLabel(restorePosition)}</h2>
@@ -280,17 +282,17 @@ export default function Organisation(){
     <div className="bar"><button disabled={busy||!restoreParent}>Restore position</button><button type="button" className="secondary" disabled={busy} onClick={()=>{setRestorePosition(null);setError('')}}>Cancel</button></div>
    </form>
   </section></div>}
-  <section className="panel"><h2>Departments</h2>
+  <details className="panel"><summary><strong>Departments</strong></summary>
    <div className="bar"><label>New Department ID<input placeholder="DPT 109" value={newOrgId} disabled={busy} onChange={event=>setNewOrgId(event.target.value)}/></label><label>New Department<input value={newOrgName} disabled={busy} onChange={event=>setNewOrgName(event.target.value)}/></label><button disabled={busy||!newOrgId.trim()||!newOrgName.trim()} onClick={()=>void add('org')}>Add Department</button></div>
    <div className="tablewrap"><table><thead><tr><th>Department ID</th><th>Department</th><th>Sub-departments</th><th>Actions</th></tr></thead><tbody>{organisationDepartments.map(org=><tr key={org.id}><td>{org.id}</td><td>{org.name}</td><td>{subDepartments.filter(sub=>sub.parent_department_id===org.id).length}</td><td><button className="link" disabled={busy} onClick={()=>{setEditing({kind:'org',id:org.id,previous:org.name});setDraft(org.name)}}>Rename</button></td></tr>)}</tbody></table></div>
-  </section>
-  <section className="panel"><h2>Sub-departments</h2>
+  </details>
+  <details className="panel"><summary><strong>Sub-departments</strong></summary>
    <div className="bar"><label>New Sub-department<input value={newSubDepartment} disabled={busy} onChange={event=>setNewSubDepartment(event.target.value)}/></label><label>Department<SearchableSelect required value={newSubParent} disabled={busy} onChange={event=>setNewSubParent(event.target.value)}><option value="">Select Department</option>{organisationDepartments.map(org=><option key={org.id} value={org.id}>{org.id} · {org.name}</option>)}</SearchableSelect></label><button disabled={busy||!newSubDepartment.trim()||!newSubParent} onClick={()=>void add('sub')}>Add Sub-department</button></div>
    <div className="tablewrap"><table><thead><tr><th>Sub-department ID</th><th>Sub-department</th><th>Department</th><th>Positions</th><th>Actions</th></tr></thead><tbody>{subDepartments.map(sub=><tr key={sub.id}><td>{sub.id}</td><td>{sub.name}</td><td><SearchableSelect aria-label={'Department for '+sub.name} value={sub.parent_department_id??''} disabled={busy} onChange={event=>void saveSubDepartmentParent(sub.id,event.target.value)}><option value="">Select Department</option>{organisationDepartments.map(org=><option key={org.id} value={org.id}>{org.id} · {org.name}</option>)}</SearchableSelect></td><td>{positions.filter(position=>position.department_id===sub.id).length}</td><td><button className="link" disabled={busy} onClick={()=>{setEditing({kind:'sub',id:sub.id,previous:sub.name});setDraft(sub.name)}}>Rename</button></td></tr>)}</tbody></table></div>
-  </section>
-  <section className="panel"><h2>Designations</h2><div className="bar"><label>New Designation<input value={newTitle} disabled={busy} onChange={event=>setNewTitle(event.target.value)}/></label><button disabled={busy||!newTitle.trim()} onClick={()=>void add('designation')}>Add Designation</button></div>
+  </details>
+  <details className="panel"><summary><strong>Designations</strong></summary><div className="bar"><label>New Designation<input value={newTitle} disabled={busy} onChange={event=>setNewTitle(event.target.value)}/></label><button disabled={busy||!newTitle.trim()} onClick={()=>void add('designation')}>Add Designation</button></div>
    <div className="tablewrap"><table><thead><tr><th>Designation ID</th><th>Designation</th><th>Active Employees</th><th>Actions</th></tr></thead><tbody>{designationCategories.map(role=><tr key={role.id}><td>{role.id}</td><td>{role.title}</td><td>{counts.get(role.id)??0}</td><td><button className="link" disabled={busy} onClick={()=>{setEditing({kind:'designation',id:role.id,previous:role.title});setDraft(role.title)}}>Rename</button></td></tr>)}</tbody></table></div>
-  </section>
+  </details>
   {editing&&<div className="overlay"><section className="dialog" role="dialog" aria-modal="true" aria-label="Rename shared record"><h2>Rename {editing.kind==='org'?'Department':editing.kind==='sub'?'Sub-department':'Designation'}</h2><p>Save to update this name in the organisation register.</p><label>Name<input autoFocus value={draft} disabled={busy} onChange={event=>setDraft(event.target.value)}/></label><div className="bar"><button disabled={busy||!draft.trim()} onClick={()=>void saveChange()}>{busy?'Saving…':'Save Name'}</button><button className="secondary" disabled={busy} onClick={()=>setEditing(null)}>Cancel</button></div></section></div>}
  </main>
 }
