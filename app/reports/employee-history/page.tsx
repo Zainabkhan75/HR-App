@@ -9,9 +9,10 @@ function validDate(day:string){
   const parsed=Date.parse(day+'T00:00:00Z')
   return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0,10)===day
 }
-function History({versions,from,to,changes}:{versions:Version[];from:string;to:string;changes:boolean}){
+function History({domain,versions,from,to,changes}:{domain:string;versions:Version[];from:string;to:string;changes:boolean}){
   const first=versions[0]?.effective_on
-  if(!first || first>to)return <p>History unavailable for this period.</p>
+  if(!first)return <p>{domain==='Salary'?'No confirmed salary terms have been recorded for this employee.':'No organisation history has been recorded for this employee.'}</p>
+  if(first>to)return <p>{domain} history starts on {first}, after the selected period.</p>
   const gaps=from<first && <p>History unavailable from {from} through {dateBefore(first)}.</p>
   if(changes){
     const rows=versions.flatMap((v,i)=>{
@@ -39,7 +40,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Params>}
   const q=await searchParams
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
   const from=q.from||'2026-12-01',to=q.to||today,changes=q.view==='changes'
-  const {data:employees,error}=await db.from('employees').select('id,employee_no,full_name').order('employee_no')
+  const {data:employees,error}=await db.from('employees').select('id,employee_no,full_name,employment_state').order('employee_no')
   const selected=employees?.find(e=>e.id===q.employee)
   let problem=error?'Employee list unavailable.':!validDate(from)||!validDate(to)||from>to?'Choose a valid date range.':q.employee&&!selected?'Choose an employee from the list.':''
   const versions:Version[]=[]
@@ -51,6 +52,6 @@ export default async function Page({searchParams}:{searchParams:Promise<Params>}
       if(result.data.length<500)break
     }
   }
-  return <main className="shell"><a href="/reports">Back to reports</a><h1>Employee history</h1><form method="get"><label>Employee <select name="employee" required defaultValue={selected?.id||''}><option value="">Select employee</option>{employees?.map(e=><option key={e.id} value={e.id}>{e.employee_no} · {e.full_name}</option>)}</select></label> <label>From <input type="date" required name="from" defaultValue={from}/></label> <label>Through <input type="date" required name="to" defaultValue={to}/></label> <label>View <select name="view" defaultValue={changes?'changes':'period'}><option value="period">Effective during period</option><option value="changes">Changes during period</option></select></label> <button>Run report</button></form>
-  {problem?<p role="alert">{problem}</p>:selected && <><h2>{selected.employee_no} · {selected.full_name}</h2>{['Organisation','Salary'].map(domain=><section key={domain}><h3>{domain}</h3><History versions={versions.filter(v=>v.domain===domain)} from={from} to={to} changes={changes}/></section>)}</>}</main>
+  return <main className="shell"><a href="/reports">Back to reports</a><h1>Employee history</h1><form method="get"><label>Employee <select name="employee" required defaultValue={selected?.id||''}><option value="">Select employee</option>{employees?.map(e=><option key={e.id} value={e.id}>{e.employee_no} · {e.full_name}{e.employment_state==='inactive'?' (Inactive)':''}</option>)}</select></label> <label>From <input type="date" required name="from" defaultValue={from}/></label> <label>Through <input type="date" required name="to" defaultValue={to}/></label> <label>View <select name="view" defaultValue={changes?'changes':'period'}><option value="period">Effective during period</option><option value="changes">Changes during period</option></select></label> <button>Run report</button></form>
+  {problem?<p role="alert">{problem}</p>:selected && <><h2>{selected.employee_no} · {selected.full_name}{selected.employment_state==='inactive'?' (Currently inactive)':''}</h2>{['Organisation','Salary'].map(domain=><section key={domain}><h3>{domain}</h3><History domain={domain} versions={versions.filter(v=>v.domain===domain)} from={from} to={to} changes={changes}/></section>)}</>}</main>
 }
