@@ -9,7 +9,15 @@ function validDate(day:string){
   const parsed=Date.parse(day+'T00:00:00Z')
   return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0,10)===day
 }
-type Source = {source:string; period_from:string; period_to:string; details:Record<string,string>}
+type Source = {source:string; period_from:string; period_to:string; details:Record<string,string|null>}
+const currency=new Intl.NumberFormat('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})
+function pkr(raw:string|number|null|undefined){
+  if(raw==null || String(raw).trim()==='')return 'Not recorded'
+  const numeric=Number(String(raw).replaceAll(',','').trim())
+  if(!Number.isFinite(numeric))return 'Amount unavailable'
+  const amount='PKR '+currency.format(Math.abs(numeric))
+  return numeric<0?'('+amount+')':amount
+}
 type Entry = {from:string; to:string|null; field:string; before:string; value:string; basis:string; recordedAt?:string; change?:boolean}
 function EmployeeTimeline({versions,sources,from,to,changes}:{versions:Version[];sources:Source[];from:string;to:string;changes:boolean}){
   const rows:Entry[]=[]
@@ -21,7 +29,8 @@ function EmployeeTimeline({versions,sources,from,to,changes}:{versions:Version[]
       for(const field of fields){
         if(field.endsWith(' ID') || field.endsWith(' IDs'))continue
         const previous=last.get(field)
-        const value=String(version.values_at_date[field]??'—')
+        const raw=version.values_at_date[field]
+        const value=raw==null?'—':domain==='Salary'?pkr(raw):String(raw)
         if(previous?.value===value || (!previous && value==='—'))continue
         if(previous)previous.to=previous.from===version.effective_on?version.effective_on:dateBefore(version.effective_on)
         const entry={from:version.effective_on,to:null,field,before:previous?.value??'—',value,basis:index===0?domain+' at start of tracking':domain+' change',change:index>0,recordedAt:version.recorded_at}
@@ -32,11 +41,11 @@ function EmployeeTimeline({versions,sources,from,to,changes}:{versions:Version[]
   }
   for(const observation of sources){
     for(const [field,value] of Object.entries(observation.details)){
-      rows.push({from:observation.period_from,to:observation.period_to,field:field.replaceAll('_',' ').replace(/ rs$/,' (PKR)'),before:'—',value,basis:observation.source==='Organisation snapshot'?'Archived organisation record':observation.source})
+      rows.push({from:observation.period_from,to:observation.period_to,field:field.replaceAll('_',' ').replace(/ rs$/,' (PKR)'),before:'—',value:observation.source==='Monthly payroll (PKR)'?pkr(value):String(value??'—'),basis:observation.source==='Organisation snapshot'?'Archived organisation record':observation.source})
     }
   }
   const visible=rows.filter(r=>changes ? r.change && r.from>=from && r.from<=to : r.from<=to && (!r.to || r.to>=from)).sort((a,b)=>a.from.localeCompare(b.from)||a.field.localeCompare(b.field))
-  return <section><h3>Employment timeline</h3><p>{changes?'Confirmed changes are listed by effective date.':'Payroll dates cover the payroll month. An archived organisation record shows the assignment on one day. Tracking starts with the first assignment saved in Employee History.'}</p>{visible.length?<table><thead><tr>{['From','Through','Record','Field','Previous value','Recorded value',...(changes?['Recorded on (PKT)']:[])].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{visible.map((r,i)=><tr key={i}><td>{r.from}</td><td>{r.to??'Open'}</td><td>{r.basis}</td><td>{r.field}</td><td>{r.before}</td><td>{r.value}</td>{changes&&<td>{r.recordedAt&&new Date(r.recordedAt).toLocaleString('en-GB',{timeZone:'Asia/Karachi'})}</td>}</tr>)}</tbody></table>:<p>{changes?'No confirmed effective-dated changes are recorded for this period.':'No dated payroll or organisation records cover this period.'}</p>}</section>
+  return <section><h3>Employment timeline</h3><p>{changes?'Confirmed changes are listed by effective date.':'Payroll dates show the month covered. The exact date of a salary change requires a dated salary record. An archived organisation record shows the assignment on one day. Tracking starts with the first assignment saved in Employee History.'}</p>{visible.length?<table><thead><tr>{['From','Through','Record','Field','Previous value','Recorded value',...(changes?['Recorded on (PKT)']:[])].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{visible.map((r,i)=><tr key={i}><td>{r.from}</td><td>{r.to??'Open'}</td><td>{r.basis}</td><td>{r.field}</td><td>{r.before}</td><td>{r.value}</td>{changes&&<td>{r.recordedAt&&new Date(r.recordedAt).toLocaleString('en-GB',{timeZone:'Asia/Karachi'})}</td>}</tr>)}</tbody></table>:<p>{changes?'No confirmed effective-dated changes are recorded for this period.':'No dated payroll or organisation records cover this period.'}</p>}</section>
 }
 export default async function Page({searchParams}:{searchParams:Promise<Params>}){
   const db=await serverSupabase()
