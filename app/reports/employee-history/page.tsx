@@ -9,43 +9,31 @@ function validDate(day:string){
   const parsed=Date.parse(day+'T00:00:00Z')
   return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0,10)===day
 }
-function History({domain,versions,from,to,changes}:{domain:string;versions:Version[];from:string;to:string;changes:boolean}){
-  const first=versions[0]?.effective_on
-  if(!first)return <p>{domain==='Salary'?'No effective-dated salary terms are recorded. Available monthly amounts appear in the employment timeline.':'No organisation history has been recorded for this employee.'}</p>
-  if(first>to)return <p>{domain} history starts on {first}, after the selected period.</p>
-  const gaps=from<first && <p>History unavailable from {from} through {dateBefore(first)}.</p>
-  if(changes){
-    const rows=versions.flatMap((v,i)=>{
-      const prev=versions[i-1]
-      if(!prev || v.effective_on<from || v.effective_on>to)return []
-      const keys=new Set([...Object.keys(prev.values_at_date),...Object.keys(v.values_at_date)])
-      return [...keys].filter(k=>prev.values_at_date[k]!==v.values_at_date[k]).map(k=><tr key={v.version_id+'-'+k}><td>{v.effective_on}</td><td>{k}</td><td>{prev.values_at_date[k]??'—'}</td><td>{v.values_at_date[k]??'—'}</td><td>{new Date(v.recorded_at).toLocaleString('en-GB',{timeZone:'Asia/Karachi'})}</td></tr>)
-    })
-    return <>{gaps}<p>Opening record effective {first}.</p>{rows.length?<table><thead><tr>{['Effective date','Field','Previous','New','Recorded on (PKT)'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows}</tbody></table>:<p>No changes recorded within the covered dates.</p>}</>
-  }
-  // A date-level snapshot uses the final version effective that day.
-  const days=[...new Map(versions.map(v=>[v.effective_on,v] as const)).values()]
-  return <>{gaps}<table><thead><tr><th>Effective from</th><th>Effective through</th><th>Within selected period</th><th>Recorded values</th></tr></thead><tbody>{days.map((v,i)=>{
-    const end=days[i+1] ? dateBefore(days[i+1].effective_on) : null
-    if(v.effective_on>to || (end && end<from))return null
-    return <tr key={v.version_id}><td>{v.effective_on}</td><td>{end??'Open'}</td><td>{from>v.effective_on?from:v.effective_on} to {end && end<to?end:to}</td><td>{Object.entries(v.values_at_date).map(([k,value])=><div key={k}><strong>{k}</strong> {value??'—'}</div>)}</td></tr>
-  })}</tbody></table></>
+type Source = {source:string; period_from:string; period_to:string; details:Record<string,string|null>}
+const currency=new Intl.NumberFormat('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})
+function pkr(raw:string|number|null|undefined){
+  if(raw==null || String(raw).trim()==='')return 'Not recorded'
+  const numeric=Number(String(raw).replaceAll(',','').trim())
+  if(!Number.isFinite(numeric))return 'Amount unavailable'
+  const amount='PKR '+currency.format(Math.abs(numeric))
+  return numeric<0?'('+amount+')':amount
 }
-type Source = {source:string; period_from:string; period_to:string; details:Record<string,string>}
-type Entry = {from:string; to:string|null; field:string; before:string; value:string; basis:string}
-function EmployeeTimeline({versions,sources,from,to}:{versions:Version[];sources:Source[];from:string;to:string}){
+type Entry = {from:string; to:string|null; field:string; before:string; value:string; basis:string; recordedAt?:string; change?:boolean}
+function EmployeeTimeline({versions,sources,from,to,changes}:{versions:Version[];sources:Source[];from:string;to:string;changes:boolean}){
   const rows:Entry[]=[]
   for(const domain of ['Organisation','Salary']){
     const last=new Map<string,Entry>()
-    for(const version of versions.filter(v=>v.domain===domain)){
+    const records=versions.filter(v=>v.domain===domain)
+    for(const [index,version] of records.entries()){
       const fields=new Set([...last.keys(),...Object.keys(version.values_at_date)])
       for(const field of fields){
         if(field.endsWith(' ID') || field.endsWith(' IDs'))continue
         const previous=last.get(field)
-        const value=String(version.values_at_date[field]??'—')
+        const raw=version.values_at_date[field]
+        const value=raw==null?'—':domain==='Salary'?pkr(raw):String(raw)
         if(previous?.value===value || (!previous && value==='—'))continue
         if(previous)previous.to=previous.from===version.effective_on?version.effective_on:dateBefore(version.effective_on)
-        const entry={from:version.effective_on,to:null,field,before:previous?.value??'—',value,basis:domain+(previous?' change':' opening record')}
+        const entry={from:version.effective_on,to:null,field,before:previous?.value??'—',value,basis:index===0?domain+' at start of tracking':domain+' change',change:index>0,recordedAt:version.recorded_at}
         last.set(field,entry)
         rows.push(entry)
       }
@@ -53,11 +41,11 @@ function EmployeeTimeline({versions,sources,from,to}:{versions:Version[];sources
   }
   for(const observation of sources){
     for(const [field,value] of Object.entries(observation.details)){
-      rows.push({from:observation.period_from,to:observation.period_to,field:field.replaceAll('_',' ').replace(/ rs$/,' (PKR)'),before:'—',value,basis:observation.source})
+      rows.push({from:observation.period_from,to:observation.period_to,field:field.replaceAll('_',' ').replace(/ rs$/,' (PKR)'),before:'—',value:observation.source==='Monthly payroll (PKR)'?pkr(value):String(value??'—'),basis:observation.source==='Organisation snapshot'?'Archived organisation record':observation.source})
     }
   }
-  const visible=rows.filter(r=>r.from<=to && (!r.to || r.to>=from)).sort((a,b)=>a.from.localeCompare(b.from)||a.field.localeCompare(b.field))
-  return <section><h3>Employment timeline</h3><p>Payroll dates cover the payroll month. A snapshot shows what was recorded on that day. Opening records show when history tracking began.</p>{visible.length?<table><thead><tr>{['From','Through','Record','Field','Previous value','Recorded value'].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{visible.map((r,i)=><tr key={i}><td>{r.from}</td><td>{r.to??'Open'}</td><td>{r.basis}</td><td>{r.field}</td><td>{r.before}</td><td>{r.value}</td></tr>)}</tbody></table>:<p>No dated payroll or organisation records cover this period.</p>}</section>
+  const visible=rows.filter(r=>changes ? r.change && r.from>=from && r.from<=to : r.from<=to && (!r.to || r.to>=from)).sort((a,b)=>a.from.localeCompare(b.from)||a.field.localeCompare(b.field))
+  return <section><h3>Employment timeline</h3><p>{changes?'Confirmed changes are listed by effective date.':'Payroll dates show the month covered. The exact date of a salary change requires a dated salary record. An archived organisation record shows the assignment on one day. Tracking starts with the first assignment saved in Employee History.'}</p>{visible.length?<table><thead><tr>{['From','Through','Record','Field','Previous value','Recorded value',...(changes?['Recorded on (PKT)']:[])].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{visible.map((r,i)=><tr key={i}><td>{r.from}</td><td>{r.to??'Open'}</td><td>{r.basis}</td><td>{r.field}</td><td>{r.before}</td><td>{r.value}</td>{changes&&<td>{r.recordedAt&&new Date(r.recordedAt).toLocaleString('en-GB',{timeZone:'Asia/Karachi'})}</td>}</tr>)}</tbody></table>:<p>{changes?'No confirmed effective-dated changes are recorded for this period.':'No dated payroll or organisation records cover this period.'}</p>}</section>
 }
 export default async function Page({searchParams}:{searchParams:Promise<Params>}){
   const db=await serverSupabase()
@@ -85,5 +73,5 @@ export default async function Page({searchParams}:{searchParams:Promise<Params>}
     }
   }
   return <main className="shell"><a href="/reports">Back to reports</a><h1>Employee history</h1><form method="get"><label>Employee <select name="employee" required defaultValue={selected?.id||''}><option value="">Select employee</option>{employees?.map(e=><option key={e.id} value={e.id}>{e.employee_no} · {e.full_name}{e.employment_state==='inactive'?' (Inactive)':''}</option>)}</select></label> <label>From <input type="date" required name="from" defaultValue={from}/></label> <label>Through <input type="date" required name="to" defaultValue={to}/></label> <label>View <select name="view" defaultValue={changes?'changes':'period'}><option value="period">Effective during period</option><option value="changes">Changes during period</option></select></label> <button>Run report</button></form>
-  {problem?<p role="alert">{problem}</p>:selected && <><h2>{selected.employee_no} · {selected.full_name}{selected.employment_state==='inactive'?' (Currently inactive)':''}</h2><EmployeeTimeline versions={versions} sources={sources} from={from} to={to}/>{['Organisation','Salary'].map(domain=><section key={domain}><h3>{domain}</h3><History domain={domain} versions={versions.filter(v=>v.domain===domain)} from={from} to={to} changes={changes}/></section>)}</>}</main>
+  {problem?<p role="alert">{problem}</p>:selected && <><h2>{selected.employee_no} · {selected.full_name}{selected.employment_state==='inactive'?' (Currently inactive)':''}</h2><EmployeeTimeline versions={versions} sources={sources} from={from} to={to} changes={changes}/></>}</main>
 }
