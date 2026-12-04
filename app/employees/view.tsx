@@ -31,6 +31,32 @@ export default function Directory({email}:{email:string}) {
  const [selected,setSelected]=useState<Employee|null>(null),[adding,setAdding]=useState(false),[tab,setTab]=useState('core'),[values,setValues]=useState<Record<string,string>>({}),[detail,setDetail]=useState<Detail>({profile:{},payroll_sep_2026:{}}),[busy,setBusy]=useState(false)
  const [originalProfile,setOriginalProfile]=useState<Detail['profile']>({})
  const [detailsReady,setDetailsReady]=useState(false)
+ const [octoberGross,setOctoberGross]=useState<{employeeId:string;amount:string|null;failed:boolean}|null>(null)
+ const salaryEmployeeId=selected?.id
+ useEffect(()=>{
+  if(!salaryEmployeeId||tab!=='salary')return
+  let current=true
+  setOctoberGross(null)
+  void (async()=>{
+   try{
+    const {data,error}=await browserDb().rpc('employee_history_sources',{target:salaryEmployeeId})
+    if(!current)return
+    const october=data?.find((row:{source:string;period_from:string})=>row.source==='Monthly payroll (PKR)'&&row.period_from==='2026-10-01')
+    setOctoberGross({employeeId:salaryEmployeeId,amount:october?.details?.['Gross Salary']??null,failed:!!error})
+   }catch{
+    if(current)setOctoberGross({employeeId:salaryEmployeeId,amount:null,failed:true})
+   }
+  })()
+  return ()=>{current=false}
+ },[salaryEmployeeId,tab])
+ const agreedGross=detail.profile.gross_salary_month_pkr??''
+ const october=octoberGross?.employeeId===salaryEmployeeId?octoberGross:null
+ const grossAmount=(value:string|null)=>{
+  const digits=value?.replace(/,/g,'').trim()
+  return digits&&Number.isFinite(Number(digits))?Math.round(Number(digits)*100):null
+ }
+ const agreedGrossCents=grossAmount(agreedGross)
+ const octoberGrossCents=grossAmount(october?.amount??null)
  const [profileOptions,setProfileOptions]=useState<ProfileOptions|null>(null)
  const [designationOptions,setDesignationOptions]=useState<DesignationOption[]>([])
  const [subDepartmentRegister,setSubDepartmentRegister]=useState<SubDepartmentOption[]>([])
@@ -264,6 +290,15 @@ export default function Directory({email}:{email:string}) {
  <div className="tabs">{[{key:'core',title:'Core Profile'},...(selected?[{key:'family',title:'Family & Dependants'}]:[]),...sections.filter(section=>section.key!=='employment')].map(s=><button key={s.key} className={tab===s.key?'tab active-tab':'tab'} type="button" onClick={()=>setTab(s.key)}>{s.title}</button>)}</div>
  {selected&&<FamilyEditor key={selected.id} employeeId={selected.id} active={tab==='family'}/>}
  {tab!=='family'&&<form onSubmit={save}>{tab==='salary'&&<>
+ <fieldset>
+ <legend>Agreed Salary</legend>
+ <label>Monthly Gross Salary (PKR)<MoneyInput value={agreedGross} onChange={value=>editField('gross_salary_month_pkr',value,'profile')}/></label>
+ {selected&&<p className={agreedGrossCents!==null&&octoberGrossCents!==null&&agreedGrossCents!==octoberGrossCents?'error':'muted'} role="status">
+  {!october?'Checking October 2026 payroll…':october.failed?'October 2026 payroll could not be loaded.':octoberGrossCents===null?'October 2026 Gross/Fixed Salary is unavailable.':
+   'October 2026 Gross/Fixed Salary: PKR '+formatMoneyField('gross_fixed_salary_rs',october.amount??'')+
+   (agreedGrossCents===null?' (agreed monthly salary missing)':agreedGrossCents!==octoberGrossCents?' (differs from agreed monthly salary)':' (matches agreed monthly salary)')}
+ </p>}
+ </fieldset>
  <h3>Salary Slip  |  {payrollPeriodLabel}</h3>
  <fieldset>
  <legend>Payroll Details</legend>
