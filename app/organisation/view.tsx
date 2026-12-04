@@ -194,8 +194,8 @@ export default function Organisation(){
    const designation=designations.find(d=>d.id===pos.designation_id)
    const staff=assignments.filter(a=>a.position_id===pos.id)
    return <li key={pos.id} style={{marginBlock:'0.55rem'}}>
-    <strong>{pos.position_code} · {pos.title}</strong>{' '}
-    <small>{designation?designation.id+' · '+designation.title:'Designation unassigned'} | {staff.length?staff.map(a=>a.employee_no+' · '+a.full_name).join(', '):'Vacant'}</small>
+    <strong>{pos.position_code} · {pos.title} - {designation?.title??'Designation unassigned'}</strong>{' '}
+    <small>{designation&&'Designation ID '+designation.id+' | '}{staff.length?staff.map(a=>a.employee_no+' · '+a.full_name).join(', '):'Vacant'}</small>
     {manager&&!localIds.has(manager.id)&&<div><small>Reports to {manager.position_code} · {manager.title} (outside this sub-department)</small></div>}
     {reports.length>0&&<ul style={{borderLeft:'2px solid #d8e0e8',paddingLeft:'1.4rem'}}>{reports.map(row)}</ul>}
    </li>

@@ -14,7 +14,7 @@ import {formatMoneyField,isMoneyField} from '../../lib/money'
 import {emailRecipients} from '../../lib/employee-emails'
 import {sections,fieldKey,payrollFields,payrollProfileFields,payrollPeriodLabel} from './field-config'
 import {reportingLabel,occupantLabel,type Hierarchy} from '../../lib/ess-profile'
-type PositionOption={id:number;position_code:string|null;department_id:number;designation_id:number;title:string;location:string|null;reports_to_position_id:number|null}
+type PositionOption={id:number;position_code:string|null;department_id:number;designation_id:number;title:string;location:string|null;reports_to_position_id:number|null;archived_at:string|null}
 type DesignationOption={id:number;title:string}
 type SubDepartmentOption={id:number;name:string;parent_department_id:string|null}
 type OrganisationDepartmentOption={id:string;name:string}
@@ -35,7 +35,7 @@ export default function Directory({email}:{email:string}) {
  const [designationOptions,setDesignationOptions]=useState<DesignationOption[]>([])
  const [subDepartmentRegister,setSubDepartmentRegister]=useState<SubDepartmentOption[]>([])
  const [organisationDepartmentRegister,setOrganisationDepartmentRegister]=useState<OrganisationDepartmentOption[]>([])
- const [positions,setPositions]=useState<PositionOption[]>([])
+ const [allPositions,setAllPositions]=useState<PositionOption[]>([])
  const [vacancyLoad,setVacancyLoad]=useState<'loading'|'ready'|'error'>('loading')
  const [directoryReady,setDirectoryReady]=useState(false)
  const [positionId,setPositionId]=useState('')
@@ -75,7 +75,15 @@ export default function Directory({email}:{email:string}) {
  const directorySort=useTableSort('employee_no')
  const assignedPositions=new Set(rows.map(row=>row.position_id))
  const activeOccupants=new Map(rows.filter(row=>row.employment_state==='active').map(row=>[row.position_id,row.full_name]))
- const positionsById=new Map(positions.map(position=>[position.id,position]))
+ const positions=allPositions.filter(position=>!position.archived_at)
+ const positionsById=new Map(allPositions.map(position=>[position.id,position]))
+ const directoryDesignation=(position:PositionOption)=>designationOptions.find(option=>option.id===position.designation_id)?.title??''
+ const employeeDesignation=(employee:Employee)=>{
+  const position=positionsById.get(employee.position_id??-1)
+  return position?directoryDesignation(position):employee.designation??''
+ }
+ const separateLocation=(position:PositionOption)=>position.location&&!position.title.endsWith(' - '+position.location)?position.location:null
+ const directoryPosition=(position:PositionOption|undefined)=>position?[position.position_code??'P'+position.id,position.title,separateLocation(position)].filter(Boolean).join(' · '):''
  const vacancies=directoryReady&&vacancyLoad==='ready'?positions.filter(position=>!assignedPositions.has(position.id)):[]
  const directoryRows:DirectoryRow[]=[...rows.map(employee=>({employee})),...vacancies.map(position=>({position}))]
  function vacancyDetails(position:PositionOption){
@@ -92,7 +100,7 @@ export default function Directory({email}:{email:string}) {
  const matches=directoryRows.filter(({employee,position})=>{
   if(employee){
    return (filter==='all'||employee.employment_state===filter)
-    &&[employee.employee_no,employee.full_name,employee.designation,employee.department,employee.location].some(value=>(value??'').toLowerCase().includes(search))
+    &&[employee.employee_no,employee.full_name,employeeDesignation(employee),employee.department,employee.location,directoryPosition(positionsById.get(employee.position_id??-1))].some(value=>(value??'').toLowerCase().includes(search))
   }
   if(filter!=='all'&&filter!=='vacant')return false
   const detail=vacancyDetails(position)
@@ -100,6 +108,8 @@ export default function Directory({email}:{email:string}) {
  })
  function directorySortValue({employee,position}:DirectoryRow,column:string){
   if(employee){
+   if(column==='designation')return employeeDesignation(employee)
+   if(column==='position')return directoryPosition(positionsById.get(employee.position_id??-1))
    if(column==='reports_to_designation')return reportingDesignation(employee)
    if(column==='organisation_department')return departmentName(employee)
    if(column==='department')return subDepartmentName(employee)
@@ -107,7 +117,8 @@ export default function Directory({email}:{email:string}) {
   }
   const detail=vacancyDetails(position)
   switch(column){
-   case 'designation': return position.title
+   case 'designation': return directoryDesignation(position)
+   case 'position': return directoryPosition(position)
    case 'organisation_department': return detail.department
    case 'department': return detail.subDepartment
    case 'reports_to_designation': return detail.parentTitle
@@ -129,10 +140,10 @@ export default function Directory({email}:{email:string}) {
   const db=browserDb()
   const [options,seats,roles]=await Promise.all([
    db.rpc('my_profile_options'),
-   db.from('positions').select('id,position_code,department_id,designation_id,title,location,reports_to_position_id').is('archived_at',null).order('id'),
+   db.from('positions').select('id,position_code,department_id,designation_id,title,location,reports_to_position_id,archived_at').order('id'),
    db.from('designations').select('id,title').order('id'),
   ])
-  if(!seats.error)setPositions((seats.data??[]) as PositionOption[])
+  if(!seats.error)setAllPositions((seats.data??[]) as PositionOption[])
   setVacancyLoad(seats.error?'error':'ready')
   if(options.error||!options.data||seats.error||roles.error){setError('Could not load the profile dropdown lists.');return}
   setProfileOptions(options.data as ProfileOptions)
@@ -145,7 +156,7 @@ export default function Directory({email}:{email:string}) {
  const parentPosition=positions.find(position=>position.id===chosenPosition?.reports_to_position_id)
  const parentOccupant=rows.find(row=>row.position_id===parentPosition?.id&&row.employment_state==='active'&&row.id!==selected?.id)
  const departmentOptions=profileOptions?.department_options??[]
- const positionLabel=(position:PositionOption)=>[position.position_code??position.id,position.title,position.location,departmentOptions.find(department=>department.id===position.department_id)?.name].filter(Boolean).join('  |  ')
+ const positionLabel=(position:PositionOption)=>[position.position_code??position.id,position.title,separateLocation(position),departmentOptions.find(department=>department.id===position.department_id)?.name].filter(Boolean).join('  |  ')
  const positionOptions=positions.filter(position=>
   String(position.department_id)===departmentFilter&&
   positionLabel(position).toLowerCase().includes(positionSearch.trim().toLowerCase())
@@ -239,12 +250,12 @@ export default function Directory({email}:{email:string}) {
     <tbody>{selectedMetric.rows.map(row=><tr key={row.id}><td>{row.full_name}</td><td className="mono">{row.employee_no}</td></tr>)}</tbody>
    </table>}
  </dialog>
- <section className="panel"><div className="bar"><input aria-label="Search employees" placeholder="Search by name, ID, position, sub-department." value={q} onChange={e=>setQ(e.target.value)}/><select aria-label="Employment status" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option><option value="vacant">Vacant</option></select><button onClick={()=>void edit(null)}>+ Add employee</button></div>{error&&<p className="error" role="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}{check&&<p className="error" role="alert">{check}</p>}{loading||((filter==='all'||filter==='vacant')&&vacancyLoad==='loading')?<p>Loading directory.</p>:<>{vacancyLoad==='error'&&(filter==='all'||filter==='vacant')&&<p className="error" role="alert">Could not load vacant positions.</p>}<p className="muted">Showing {matches.length} of {directoryRows.length} records</p><div className="tablewrap"><table><thead><tr>{directorySort.heading('employee_no', 'Employee ID')}{directorySort.heading('full_name', 'Name')}{directorySort.heading('designation', 'Position')}{directorySort.heading('organisation_department', 'Dept.')}{directorySort.heading('department', 'Sub-dept.')}{directorySort.heading('reports_to_designation', 'Reports To (Position)')}{directorySort.heading('employment_state', 'Status')}{directorySort.heading('leaving_date', 'Leaving date')}<th>Actions</th></tr></thead><tbody>{directorySort.sortRows(matches,directorySortValue).map(({employee:x,position})=>{
+ <section className="panel"><div className="bar"><input aria-label="Search employees" placeholder="Search by name, ID, position, sub-department." value={q} onChange={e=>setQ(e.target.value)}/><select aria-label="Employment status" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option><option value="vacant">Vacant</option></select><button onClick={()=>void edit(null)}>+ Add employee</button></div>{error&&<p className="error" role="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}{check&&<p className="error" role="alert">{check}</p>}{loading||((filter==='all'||filter==='vacant')&&vacancyLoad==='loading')?<p>Loading directory.</p>:<>{vacancyLoad==='error'&&(filter==='all'||filter==='vacant')&&<p className="error" role="alert">Could not load vacant positions.</p>}<p className="muted">Showing {matches.length} of {directoryRows.length} records</p><div className="tablewrap"><table><thead><tr>{directorySort.heading('employee_no', 'Employee ID')}{directorySort.heading('full_name', 'Name')}{directorySort.heading('designation', 'Designation')}{directorySort.heading('position', 'Position')}{directorySort.heading('organisation_department', 'Dept.')}{directorySort.heading('department', 'Sub-dept.')}{directorySort.heading('reports_to_designation', 'Reports To (Position)')}{directorySort.heading('employment_state', 'Status')}{directorySort.heading('leaving_date', 'Leaving date')}<th>Actions</th></tr></thead><tbody>{directorySort.sortRows(matches,directorySortValue).map(({employee:x,position})=>{
    if(position){
     const detail=vacancyDetails(position)
-    return <tr key={'vacant-'+position.id}><td>-</td><td>-</td><td><strong>{position.title}</strong><div className="muted mono">{detail.code}</div></td><td>{detail.department||'-'}</td><td>{detail.subDepartment||'-'}</td><td>{detail.parentTitle||'-'}{detail.parentOccupant&&<div className="muted">{detail.parentOccupant}</div>}</td><td><span className="status vacant">Vacant</span></td><td>-</td><td>-</td></tr>
+    return <tr key={'vacant-'+position.id}><td>-</td><td>-</td><td>{directoryDesignation(position)||'-'}</td><td>{directoryPosition(position)}</td><td>{detail.department||'-'}</td><td>{detail.subDepartment||'-'}</td><td>{detail.parentTitle||'-'}{detail.parentOccupant&&<div className="muted">{detail.parentOccupant}</div>}</td><td><span className="status vacant">Vacant</span></td><td>-</td><td>-</td></tr>
    }
-   return <tr key={x.id}><td className="mono">{x.employee_no}</td><td><strong>{x.full_name}</strong></td><td>{x.designation||'-'}</td><td>{departmentName(x)||'-'}</td><td>{subDepartmentName(x)||'-'}</td><td>{reportingDesignation(x)}<div className="muted">{occupantLabel(hierarchy.get(x.id))}</div></td><td><span className={'status '+x.employment_state}>{x.employment_state}</span></td><td>{displayShortDate(x.leaving_date)||"-"}</td><td className="actions"><button className="link inactive-disabled" disabled={x.employment_state==='inactive'} title={x.employment_state==='inactive'?'Reactivate employee before editing':undefined} onClick={()=>void edit(x)}>Edit</button>{accounts[x.id]?<span className="muted">Login ready</span>:<button className="link inactive-disabled" disabled={busy||x.employment_state==='inactive'} title={x.employment_state==='inactive'?'Reactivate employee before creating a login':undefined} onClick={()=>void createLogin(x.id)}>Create login</button>}<button className="link" onClick={()=>{setAction({type:x.employment_state==='inactive'?'reactivate':'deactivate',row:x});setReason('');setConfirm('');setLeavingDate('')}}>{x.employment_state==='inactive'?'Reactivate':'Deactivate'}</button><button className="link danger" onClick={()=>{setAction({type:'delete',row:x});setReason('');setConfirm('');setLeavingDate('')}}>Delete</button></td></tr>
+   return <tr key={x.id}><td className="mono">{x.employee_no}</td><td><strong>{x.full_name}</strong></td><td>{employeeDesignation(x)||'-'}</td><td>{directoryPosition(positionsById.get(x.position_id??-1))||'-'}</td><td>{departmentName(x)||'-'}</td><td>{subDepartmentName(x)||'-'}</td><td>{reportingDesignation(x)}<div className="muted">{occupantLabel(hierarchy.get(x.id))}</div></td><td><span className={'status '+x.employment_state}>{x.employment_state}</span></td><td>{displayShortDate(x.leaving_date)||"-"}</td><td className="actions"><button className="link inactive-disabled" disabled={x.employment_state==='inactive'} title={x.employment_state==='inactive'?'Reactivate employee before editing':undefined} onClick={()=>void edit(x)}>Edit</button>{accounts[x.id]?<span className="muted">Login ready</span>:<button className="link inactive-disabled" disabled={busy||x.employment_state==='inactive'} title={x.employment_state==='inactive'?'Reactivate employee before creating a login':undefined} onClick={()=>void createLogin(x.id)}>Create login</button>}<button className="link" onClick={()=>{setAction({type:x.employment_state==='inactive'?'reactivate':'deactivate',row:x});setReason('');setConfirm('');setLeavingDate('')}}>{x.employment_state==='inactive'?'Reactivate':'Deactivate'}</button><button className="link danger" onClick={()=>{setAction({type:'delete',row:x});setReason('');setConfirm('');setLeavingDate('')}}>Delete</button></td></tr>
   })}</tbody></table></div></>}</section>
  {(selected||adding)&&<div className="overlay"><div className="dialog wide" role="dialog" aria-modal="true" aria-label={selected?'Edit employee':'Add employee'}><div className="bar"><h2>{selected?'Employee Profile':'New employee'}</h2><button className="secondary" type="button" onClick={close}>Close</button></div>{selected?<p className="mono">{selected.employee_no}  |  {selected.employment_state}</p>:<p className="muted">A new employee number is assigned on save.</p>}
  {profileEmailDiffers&&<p className="error" role="alert">The sign-in email on file is <strong>{signInEmail}</strong>. It differs from the work and personal emails shown in this profile. Review the account in <a href="/credentials">Credentials</a>.</p>}
