@@ -333,7 +333,9 @@ export default function Directory({email}:{email:string}) {
  </>:null}{tab==='core'&&<h3>Employment</h3>}{(tab==='core'
  ? [employmentFields[0],employmentFields[1],employmentFields[4],employmentFields[2],employmentFields[3]].map(([key,label])=>({key,label:key==='work_location_mobility'?'Work Type':key==='employment_type'?'Employment Type':label}))
  : sections.filter(s=>s.key===tab).flatMap(s=>s.key==='background'?[...s.labels,'Highest Qualification Level']:[...s.labels]).map(label=>({key:fieldKey(label),label}))
- ).map(({key,label})=>{const group=tab==='current-payroll'?'payroll_sep_2026':'profile';if(group==='payroll_sep_2026'&&payrollProfileFields.has(label)){
+ ).map(({key,label})=>{
+ if(key==='new_card')return <label key={key}>Card/Old ID#<input value={detail.profile.new_card??detail.payroll_sep_2026.new_card??''} onChange={event=>editField('new_card',event.target.value,'profile')}/></label>
+ const group=tab==='current-payroll'?'payroll_sep_2026':'profile';if(group==='payroll_sep_2026'&&payrollProfileFields.has(label)){
  const value=label==='Employee ID#'?selected?.employee_no:label==='Full Name'?values.full_name:label==='Designation'?(chosenPosition?.title??selected?.designation):detail.profile.date_of_joining
  return <label key={key}>{label}<input readOnly value={isProfileDateField(key)?displayShortDate(value):value??''}/></label>
  }return <label key={key} className={key==="permanent_address"?"field-label-exact":undefined}>{key==='probation'?'Probation (Months)':key==='salary_transfer_method'?'Method of Payment':label}{key==='offer_date'?<>
