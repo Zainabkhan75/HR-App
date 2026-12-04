@@ -2,7 +2,7 @@ export const payrollPeriodLabel = 'September 2026'
 
 export const payrollFields = [
  'Employee ID#', 'Full Name', 'New Card #', 'Date of Joining', 'Designation', 'No. Days',
- 'Gross/ Fixed Salary (Rs.)', 'Salary Earned (Rs.)', 'Over Time Minutes',
+ 'Gross/ Fixed Salary (Rs.)', 'Salary Earned as per Payroll', 'Over Time Minutes',
  'Over Time / Incentive / Variable Pay', 'Bonus / Others', 'Deductions / Loans / Others',
  'Salary Arrears / Others', 'Fuel Allowance + Vehicle Allow.', 'Total Compensation (Rs.)',
  'WHT Tax Deductions (Rs.)', 'Lease Instalment / Other Deduction',
@@ -23,6 +23,6 @@ export const retiredSalaryKeys = new Set([
 ])
 export const payrollProfileFields = new Set(['Employee ID#','Full Name','Date of Joining','Designation'])
 
-export const originalHeaders = ['Database Record ID','Employee Name','Designation','Sub-department / Function (source mapping)','Reports To','Location','Record Status', ...sections.flatMap(s=>[...s.labels])]
-const savedFieldKeys: Record<string,string> = {'Work Mobile Number':'mobile','Personal Mobile Number':'personal_mobile','Work Email':'email','Current Address':'personal_address','Permanent Address (as per ID card)':'permanent_address','Reporting to':'reporting_line_basis'}
+export const originalHeaders = ['Database Record ID','Employee Name','Designation','Sub-department / Function (source mapping)','Reports To','Location','Record Status', ...sections.flatMap(s=>s.labels.map(label=>label==='Salary Earned as per Payroll'?'Salary Earned (Rs.)':label))]
+const savedFieldKeys: Record<string,string> = {'Salary Earned as per Payroll':'salary_earned_rs','Work Mobile Number':'mobile','Personal Mobile Number':'personal_mobile','Work Email':'email','Current Address':'personal_address','Permanent Address (as per ID card)':'permanent_address','Reporting to':'reporting_line_basis'}
 export const fieldKey = (label:string)=>savedFieldKeys[label] ?? label.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')
