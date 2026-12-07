@@ -47,8 +47,10 @@ export default function Payslip({legacy,identity}:{legacy:Values;identity:Values
   {month&&!values&&!error&&<p role="status">Loading payslip…</p>}
   {values&&<dl className="profile-grid">{payrollFields.map(field=>{
    const key=fieldKey(field)
-   const value=key in identity?identity[key]:values[key]
-   return <div className="ess-field" key={key}><dt>{field}</dt><dd>{(isProfileDateField(key)?displayShortDate(value):formatMoneyField(key,value)).trim()||'Not recorded'}</dd></div>
+   const usesAgreedGross=key==='gross_fixed_salary_rs'&&'agreed_gross_salary_rs' in values
+   const title=key==='new_card'?'Card/Old ID#':usesAgreedGross?'Gross Salary (Rs.)':field
+   const value=usesAgreedGross?values.agreed_gross_salary_rs:key in identity?identity[key]:values[key]
+   return <div className="ess-field" key={key}><dt>{title}</dt><dd>{(isProfileDateField(key)?displayShortDate(value):formatMoneyField(key,value)).trim()||'Not recorded'}</dd></div>
   })}</dl>}
  </section>
 }
