@@ -310,7 +310,7 @@ export default function Directory({email}:{email:string}) {
   <label>Full Name<input required value={values.full_name??''} onChange={e=>setValues(v=>({...v,full_name:e.target.value}))}/></label>
   <label>Sub-department<SearchableSelect value={departmentFilter} disabled={busy||!positionListReady} onChange={e=>{setDepartmentFilter(e.target.value);setPositionId('');closePositionPicker()}}>
    <option value="">Select sub-department</option>
-   {departmentOptions.map(department=><option key={department.id} value={department.id}>{department.name}</option>)}
+   {departmentOptions.map(department=><option key={department.id} value={department.id}>{department.id} · {department.name}</option>)}
   </SearchableSelect></label>
   <label>Department<input readOnly value={mappedDepartment?[mappedDepartment.id,mappedDepartment.name].join(" | "):""}/></label>
   <div style={{position:'relative',minWidth:0}}>
