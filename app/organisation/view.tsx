@@ -1,4 +1,5 @@
 'use client'
+import {useTableSort} from '../sortable-table'
 import SearchableSelect from '../searchable-select'
 
 import {useEffect,useState} from 'react'
@@ -12,6 +13,7 @@ type Assignment={position_id:number|null;employee_no:string;full_name:string}
 const positionLabel=(position:Position)=>[position.position_code??position.id,position.title].join(' · ')
 
 export default function Organisation(){
+ const departmentSort=useTableSort('departmentId')
  const [positions,setPositions]=useState<Position[]>([])
  const [archivedPositions,setArchivedPositions]=useState<Position[]>([])
  const [archiveSearch,setArchiveSearch]=useState('')
@@ -292,7 +294,7 @@ export default function Organisation(){
   </details>
   <details className="panel"><summary><strong>Sub-departments</strong></summary>
    <div className="bar"><label>New Sub-department<input value={newSubDepartment} disabled={busy} onChange={event=>setNewSubDepartment(event.target.value)}/></label><label>Department<SearchableSelect required value={newSubParent} disabled={busy} onChange={event=>setNewSubParent(event.target.value)}><option value="">Select Department</option>{organisationDepartments.map(org=><option key={org.id} value={org.id}>{org.id} · {org.name}</option>)}</SearchableSelect></label><button disabled={busy||!newSubDepartment.trim()||!newSubParent} onClick={()=>void add('sub')}>Add Sub-department</button></div>
-   <div className="tablewrap"><table><thead><tr><th>Sub-department ID</th><th>Sub-department</th><th>Department</th><th>Positions</th><th>Actions</th></tr></thead><tbody>{subDepartments.map(sub=><tr key={sub.id}><td>{sub.id}</td><td>{sub.name}</td><td><SearchableSelect aria-label={'Department for '+sub.name} value={sub.parent_department_id??''} disabled={busy} onChange={event=>void saveSubDepartmentParent(sub.id,event.target.value)}><option value="">Select Department</option>{organisationDepartments.map(org=><option key={org.id} value={org.id}>{org.id} · {org.name}</option>)}</SearchableSelect></td><td>{positions.filter(position=>position.department_id===sub.id).length}</td><td><button className="link" disabled={busy} onClick={()=>{setEditing({kind:'sub',id:sub.id,previous:sub.name});setDraft(sub.name)}}>Rename</button></td></tr>)}</tbody></table></div>
+   <div className="tablewrap"><table><thead><tr><th>Sub-department ID</th><th>Sub-department</th>{departmentSort.heading('departmentId','Department')}<th>Positions</th><th>Actions</th></tr></thead><tbody>{departmentSort.sortRows(subDepartments,sub=>sub.parent_department_id).map(sub=><tr key={sub.id}><td>{sub.id}</td><td>{sub.name}</td><td><SearchableSelect aria-label={'Department for '+sub.name} value={sub.parent_department_id??''} disabled={busy} onChange={event=>void saveSubDepartmentParent(sub.id,event.target.value)}><option value="">Select Department</option>{organisationDepartments.map(org=><option key={org.id} value={org.id}>{org.id} · {org.name}</option>)}</SearchableSelect></td><td>{positions.filter(position=>position.department_id===sub.id).length}</td><td><button className="link" disabled={busy} onClick={()=>{setEditing({kind:'sub',id:sub.id,previous:sub.name});setDraft(sub.name)}}>Rename</button></td></tr>)}</tbody></table></div>
   </details>
   <details className="panel"><summary><strong>Designations</strong></summary><div className="bar"><label>New Designation<input value={newTitle} disabled={busy} onChange={event=>setNewTitle(event.target.value)}/></label><button disabled={busy||!newTitle.trim()} onClick={()=>void add('designation')}>Add Designation</button></div>
    <div className="tablewrap"><table><thead><tr><th>Designation ID</th><th>Designation</th><th>Active Employees</th><th>Actions</th></tr></thead><tbody>{[...designationCategories].sort((a,b)=>a.id-b.id).map(role=><tr key={role.id}><td>{role.id}</td><td>{role.title}</td><td>{counts.get(role.id)??0}</td><td><button className="link" disabled={busy} onClick={()=>{setEditing({kind:'designation',id:role.id,previous:role.title});setDraft(role.title)}}>Rename</button></td></tr>)}</tbody></table></div>
