@@ -66,7 +66,7 @@ export default function FamilyEditor({active,employeeId,onDirtyChange,onBusyChan
     setError(saveError?.code==='40001'?'Family details changed elsewhere. Reload before saving.':saveError?.code==='22023'?'Check each dependant’s name, date of birth, age and CNIC. CNIC is required for every spouse and children aged 18 or older.':'Could not confirm the save. Reload before trying again.')
     return
    }
-   populate((data as FamilyDetails|null)??{spouse:null,children:[],updated_at:null});setNotice('Family and dependant details saved.')
+   populate((data as FamilyDetails|null)??{spouse:null,children:[],updated_at:null});setNotice('Employee details saved.')
   }catch{setError('Could not confirm the save. Check your connection and reload before trying again.');setConflict(true)}
   finally{setBusy(false)}
  }
@@ -89,7 +89,7 @@ export default function FamilyEditor({active,employeeId,onDirtyChange,onBusyChan
    {children.map((child,index)=><fieldset className="family-person" key={child.key}><legend>Child {index+1}</legend><PersonFields person={child} disabled={busy||loading} onChange={updated=>setChildren(old=>old.map(row=>row.key===child.key?updated:row))}/><button type="button" className="secondary" disabled={busy||loading} onClick={()=>setChildren(old=>old.filter(row=>row.key!==child.key))}>Remove child {index+1}</button></fieldset>)}
    <button type="button" className="secondary" disabled={busy||loading} onClick={()=>setChildren(old=>[...old,memberDraft()])}>Add child</button>
    </>}
-   <div className="ess-form-actions"><button type="submit" disabled={busy||loading||!dirty||conflict}>{busy?'Saving...':'Save family details'}</button><button type="button" className="secondary" disabled={busy||loading||!dirty} onClick={()=>{populate(base);setError('');setNotice('Unsaved family changes cleared.')}}>Cancel changes</button></div>
+   <div className="ess-form-actions"><button type="submit" style={{cursor:busy||loading?'wait':(!dirty||conflict)?'default':undefined}} disabled={busy||loading||!dirty||conflict}>{busy?'Saving...':'Save employee details'}</button><button type="button" className="secondary" style={{cursor:busy||loading?'wait':!dirty?'default':undefined}} disabled={busy||loading||!dirty} onClick={()=>{populate(base);setError('');setNotice('Unsaved family changes cleared.')}}>Cancel changes</button></div>
   </form>:null}
  </section>
 }
