@@ -27,6 +27,7 @@ export default function Organisation(){
  const [parentPosition,setParentPosition]=useState('')
  const [editPositionId,setEditPositionId]=useState('')
  const [editPositionTitle,setEditPositionTitle]=useState('')
+ const [editPositionLocation,setEditPositionLocation]=useState('')
  const [editPositionDepartment,setEditPositionDepartment]=useState('')
  const [editPositionDesignation,setEditPositionDesignation]=useState('')
  const [editParentPosition,setEditParentPosition]=useState('')
@@ -149,9 +150,10 @@ export default function Organisation(){
   if(busy||!editPositionId||!editPositionTitle.trim()||!editPositionDepartment||!editPositionDesignation)return
   setBusy(true);setError('');setNotice('')
   try{
-   const {data,error:saveError}=await browserDb().rpc('update_organisation_position',{
+   const {data,error:saveError}=await browserDb().rpc('update_organisation_position_with_location',{
     p_position_id:Number(editPositionId),
     p_title:editPositionTitle.trim(),
+    p_location:editPositionLocation.trim()||null,
     p_department_id:Number(editPositionDepartment),
     p_designation_id:Number(editPositionDesignation),
     p_reports_to_position_id:editParentPosition?Number(editParentPosition):null,
@@ -244,10 +246,11 @@ export default function Organisation(){
   </section>
   <section className="panel"><h2>Edit Existing Position</h2>
    <form className="bar" onSubmit={event=>{event.preventDefault();void savePositionEdit()}}>
-    <label>Position<SearchableSelect required value={editPositionId} disabled={busy} onChange={event=>{const value=event.target.value;setEditPositionId(value);const position=positions.find(item=>String(item.id)===value);if(position){setEditPositionTitle(position.title);setEditPositionDepartment(position.department_id==null?'':String(position.department_id));setEditPositionDesignation(position.designation_id==null?'':String(position.designation_id));setEditParentPosition(position.reports_to_position_id==null?'':String(position.reports_to_position_id))}}}><option value="">Select position</option>{positions.map(position=><option key={position.id} value={position.id}>{positionOption(position)}</option>)}</SearchableSelect></label>
+    <label>Position<SearchableSelect required value={editPositionId} disabled={busy} onChange={event=>{const value=event.target.value;setEditPositionId(value);const position=positions.find(item=>String(item.id)===value);if(position){setEditPositionTitle(position.title);setEditPositionLocation(position.location??'');setEditPositionDepartment(position.department_id==null?'':String(position.department_id));setEditPositionDesignation(position.designation_id==null?'':String(position.designation_id));setEditParentPosition(position.reports_to_position_id==null?'':String(position.reports_to_position_id))}}}><option value="">Select position</option>{positions.map(position=><option key={position.id} value={position.id}>{positionOption(position)}</option>)}</SearchableSelect></label>
     <label>Sub-department<SearchableSelect required value={editPositionDepartment} disabled={busy} onChange={event=>setEditPositionDepartment(event.target.value)}><option value="">Select sub-department</option>{subDepartments.map(sub=><option key={sub.id} value={sub.id}>{sub.name} · {organisationDepartments.find(org=>org.id===sub.parent_department_id)?.name??'No Department'}</option>)}</SearchableSelect></label>
     <label>Designation<SearchableSelect required value={editPositionDesignation} disabled={busy} onChange={event=>setEditPositionDesignation(event.target.value)}><option value="">Select designation</option>{editDesignationOptions.map(role=><option key={role.id} value={role.id} disabled={role.department_id!==null}>{role.id} · {role.title}{role.department_id!==null?" (existing legacy assignment)":""}</option>)}</SearchableSelect></label>
     <label>Position Title<input required value={editPositionTitle} disabled={busy} onChange={event=>setEditPositionTitle(event.target.value)}/></label>
+    <label>Position Location<input value={editPositionLocation} disabled={busy} onChange={event=>setEditPositionLocation(event.target.value)} placeholder="Enter position location"/></label>
     <label>Reports To<SearchableSelect value={editParentPosition} disabled={busy} onChange={event=>setEditParentPosition(event.target.value)}><option value="">No parent position</option>{positions.filter(position=>String(position.id)!==editPositionId).map(position=><option key={position.id} value={position.id}>{positionOption(position,true)}</option>)}</SearchableSelect></label>
     <button disabled={busy||!editPositionId||!editPositionTitle.trim()||!editPositionDepartment||!editPositionDesignation}>Save Position</button>
    </form><p className="muted">Changing a Position updates its Sub-department, mapped Department, Designation and reporting line for every employee assigned to that Position. The Position ID remains unchanged.</p>
