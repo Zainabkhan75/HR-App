@@ -37,7 +37,7 @@ test('reports use September pay and current profile identity, omit retired salar
 })
 test('employees without September payroll retain blank payroll fields',()=>{
  const {payroll}=reports.buildReports({...input,details:[{employee_id:'e',payroll_aug_2026:{payable_salary_rs:'80000'}}]})
- assert.equal(payroll.rows[0]['Payroll Period'],'')
+ assert.equal(payroll.rows[0]['Payslip status'],'No payslip recorded')
  assert.equal(payroll.rows[0]['Payable Salary (Rs.)'],'')
 })
 test('CSV quotes fields and neutralises formula inputs',()=>{
@@ -46,4 +46,13 @@ test('CSV quotes fields and neutralises formula inputs',()=>{
  assert.ok(csv.includes('"00123"'))
  assert.ok(csv.includes('"Name, with ""quotes""\nand line"'))
  assert.ok(csv.includes('"\'+malicious"'))
+})
+
+test('current gross and monthly payslip amounts remain distinct',()=>{
+ const {payroll}=reports.buildReports({...input,monthly:[{employee_id:'e',payroll_month:'2026-11-01',fields:{salary_earned_rs:0,agreed_gross_salary_rs:'87000'}}]})
+ assert.equal(payroll.rows.length,3)
+ assert.equal(payroll.rows[1]['Payslip status'],'No payslip recorded')
+ assert.equal(payroll.rows[2]['Salary Earned as per Payroll'],'0')
+ assert.equal(payroll.rows[2]['Gross/ Fixed Salary (Rs.)'],'87000')
+ assert.equal(payroll.rows[2]['Current monthly gross salary (PKR)'],'90000')
 })

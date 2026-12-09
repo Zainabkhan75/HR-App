@@ -3,7 +3,7 @@ import {fieldKey,payrollFields,payrollPeriodLabel,payrollProfileFields,sections}
 export type ReportRow = Record<string,string>
 export type ReportTable = {columns: string[]; rows: ReportRow[]}
 type RecordData = Record<string,unknown>
-export type ReportSources = {employees: RecordData[]; details: RecordData[]; accounts: RecordData[]; families: RecordData[]}
+export type ReportSources = {employees: RecordData[]; details: RecordData[]; accounts: RecordData[]; families: RecordData[]; monthly?: RecordData[]}
 
 export function text(value: unknown): string {
  return value == null ? '' : String(value)
@@ -33,6 +33,7 @@ function addFields(row: ReportRow, fields: readonly (readonly [string,string])[]
 }
 
 export function buildReports(source: ReportSources): {full: ReportTable; payroll: ReportTable} {
+ const slips = new Map((source.monthly ?? []).map(s => [text(s.employee_id)+'/'+text(s.payroll_month), record(s.fields)]))
  const details = new Map(source.details.map(d => [text(d.employee_id), d]))
  const accounts = new Map(source.accounts.map(a => [text(a.employee_id), a]))
  const families = new Map(source.families.map(f => [text(f.employee_id), f]))
@@ -45,7 +46,7 @@ export function buildReports(source: ReportSources): {full: ReportTable; payroll
   rows: [],
  }
  const payroll: ReportTable = {
-  columns: [...identity.map(([label]) => label), 'Date of Joining', 'Payroll Period', ...payrollValues, ...salaryFields],
+  columns: [...identity.map(([label]) => label), 'Date of Joining', 'Current monthly gross salary (PKR)', 'Payroll Period', 'Payslip status', ...payrollValues, ...salaryFields],
   rows: [],
  }
 
@@ -67,7 +68,19 @@ export function buildReports(source: ReportSources): {full: ReportTable; payroll
   }
   for (const label of payrollValues) pay[label] = text(month[fieldKey(label)])
   for (const label of salaryFields) pay[label] = text(profile[fieldKey(label)])
-  payroll.rows.push(pay)
+  for (const [period, fields] of [
+   [payrollPeriodLabel, month],
+   ['October 2026', slips.get(id+'/2026-10-01') ?? {}],
+   ['November 2026', slips.get(id+'/2026-11-01') ?? {}],
+  ] as const) {
+   const slip: ReportRow = {...pay, 'Payroll Period': period, 'Current monthly gross salary (PKR)': text(profile.gross_salary_month_pkr)}
+   for (const label of payrollValues) {
+    const key = fieldKey(label)
+    slip[label] = text(key === 'gross_fixed_salary_rs' && 'agreed_gross_salary_rs' in fields ? fields.agreed_gross_salary_rs : fields[key])
+   }
+   slip['Payslip status'] = payrollValues.some(label => slip[label] !== '') ? 'Recorded' : 'No payslip recorded'
+   payroll.rows.push(slip)
+  }
 
   const row: ReportRow = {...base}
   addFields(row, core, employee)
