@@ -14,6 +14,7 @@ import {formatMoneyField,isMoneyField} from '../../lib/money'
 import {emailRecipients} from '../../lib/employee-emails'
 import {sections,fieldKey,payrollFields,payrollProfileFields,payrollPeriodLabel} from './field-config'
 import {reportingLabel,occupantLabel,type Hierarchy} from '../../lib/ess-profile'
+const retailStoreIds=new Set(['ISB-F10','KHI-KYB','LHE-DHA','LHE-DML','LHE-GUL','LHE-PKG'])
 type PositionOption={id:number;position_code:string|null;department_id:number;designation_id:number;title:string;location:string|null;reports_to_position_id:number|null;archived_at:string|null}
 type DesignationOption={id:number;title:string}
 type SubDepartmentOption={id:number;name:string;parent_department_id:string|null}
@@ -158,7 +159,7 @@ export default function Directory({email}:{email:string}) {
  const exceptionMetrics=[
   {title:'Missing sub-department (active)',rows:activeRows.filter(row=>!row.department?.trim())},
   {title:'Missing reporting line (active)',rows:activeRows.filter(row=>['parent_unassigned','position_unassigned'].includes(hierarchy.get(row.id)?.status??''))},
-  {title:'No email available',rows:activeRows.filter(row=>noEmailIds.has(row.id))},
+  {title:'No email available',showDepartment:true,rows:activeRows.filter(row=>noEmailIds.has(row.id))},
  ]
  const selectedMetric=exceptionMetrics[metricIndex]
  async function loadDesignations(){
@@ -196,6 +197,10 @@ export default function Directory({email}:{email:string}) {
   setHighlightedPosition(0)
  }
  function selectPosition(position:PositionOption){
+  const location=position.location
+  if(String(position.id)!==positionId && position.department_id===14 && location && retailStoreIds.has(location)){
+   setValues(previous=>({...previous,location}))
+  }
   setPositionId(String(position.id))
   closePositionPicker()
  }
@@ -272,8 +277,8 @@ export default function Directory({email}:{email:string}) {
    <button type="button" className="secondary" onClick={()=>metricDialog.current?.close()}>Close</button>
   </div>
   {selectedMetric.rows.length===0?<p>No active employees in this group.</p>:
-   <table><thead><tr><th scope="col">Employee name</th><th scope="col">Employee ID</th></tr></thead>
-    <tbody>{selectedMetric.rows.map(row=><tr key={row.id}><td>{row.full_name}</td><td className="mono">{row.employee_no}</td></tr>)}</tbody>
+   <table><thead><tr><th scope="col">Employee name</th><th scope="col">Employee ID</th>{selectedMetric.showDepartment&&<th scope="col">Department</th>}</tr></thead>
+    <tbody>{selectedMetric.rows.map(row=><tr key={row.id}><td>{row.full_name}</td><td className="mono">{row.employee_no}</td>{selectedMetric.showDepartment&&<td>{departmentName(row)||'-'}</td>}</tr>)}</tbody>
    </table>}
  </dialog>
  <section className="panel"><div className="bar"><input aria-label="Search employees" placeholder="Search by name, ID, position, sub-department." value={q} onChange={e=>setQ(e.target.value)}/><select aria-label="Employment status" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option><option value="vacant">Vacant</option></select><button onClick={()=>void edit(null)}>+ Add employee</button></div>{error&&<p className="error" role="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}{check&&<p className="error" role="alert">{check}</p>}{loading||((filter==='all'||filter==='vacant')&&vacancyLoad==='loading')?<p>Loading directory.</p>:<>{vacancyLoad==='error'&&(filter==='all'||filter==='vacant')&&<p className="error" role="alert">Could not load vacant positions.</p>}<p className="muted">Showing {matches.length} of {directoryRows.length} records</p><div className="tablewrap"><table><thead><tr>{directorySort.heading('employee_no', 'Employee ID')}{directorySort.heading('full_name', 'Name')}{directorySort.heading('designation', 'Designation')}{directorySort.heading('position', 'Position')}{directorySort.heading('organisation_department', 'Dept.')}{directorySort.heading('department', 'Sub-dept.')}{directorySort.heading('reports_to_designation', 'Reports To (Position)')}{directorySort.heading('employment_state', 'Status')}{directorySort.heading('leaving_date', 'Leaving date')}<th>Actions</th></tr></thead><tbody>{directorySort.sortRows(matches,directorySortValue).map(({employee:x,position})=>{
