@@ -23,6 +23,7 @@ export default function Organisation(){
  const [restoreParent,setRestoreParent]=useState('')
  const [positionDepartment,setPositionDepartment]=useState('')
  const [positionDesignation,setPositionDesignation]=useState('')
+ const [positionLocation,setPositionLocation]=useState('')
  const [positionTitle,setPositionTitle]=useState('')
  const [parentPosition,setParentPosition]=useState('')
  const [editPositionId,setEditPositionId]=useState('')
@@ -170,12 +171,13 @@ export default function Organisation(){
   try{
    const {data,error:saveError}=await browserDb().rpc('create_organisation_position',{
     p_title:positionTitle.trim(),
+    p_location:positionLocation.trim()||null,
     p_department_id:Number(positionDepartment),
     p_designation_id:Number(positionDesignation),
     p_reports_to_position_id:Number(parentPosition),
    })
    if(saveError)throw Error(saveError.message)
-   setPositionTitle('');setParentPosition('')
+   setPositionTitle('');setPositionLocation('');setParentPosition('')
    setNotice(`Position ${data} created.`)
    await load().catch(()=>setError('The position was saved. Refresh to reload the organisation records.'))
   }catch(failure){setError(failure instanceof Error?failure.message:'Could not add the position.')}
@@ -240,6 +242,7 @@ export default function Organisation(){
     <label>Designation<SearchableSelect required value={positionDesignation} disabled={busy} onChange={event=>{const designation=designations.find(item=>String(item.id)===event.target.value);setPositionDesignation(event.target.value);if(designation&&!positionTitle.trim())setPositionTitle(designation.title)}}>
      <option value="">Select designation</option>{designationCategories.map(role=><option key={role.id} value={role.id}>{role.title}</option>)}</SearchableSelect></label>
     <label>Position Title<input required value={positionTitle} disabled={busy} onChange={event=>setPositionTitle(event.target.value)}/></label>
+    <label>Position Location<input value={positionLocation} disabled={busy} onChange={event=>setPositionLocation(event.target.value)} placeholder="Enter position location"/></label>
     <label>Reports To<SearchableSelect required value={parentPosition} disabled={busy} onChange={event=>setParentPosition(event.target.value)}><option value="">Select reporting position</option>{positions.map(position=><option key={position.id} value={position.id}>{positionOption(position,true)}</option>)}</SearchableSelect></label>
     <button disabled={busy||!positionTitle.trim()||!positionDepartment||!positionDesignation||!parentPosition}>Add Position</button>
    </form><p className="muted">Selecting a Sub-department automatically assigns its mapped Department.</p>
