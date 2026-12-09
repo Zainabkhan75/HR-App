@@ -1,4 +1,3 @@
-import {randomBytes} from 'node:crypto'
 type Db=any
 export async function provisionEmployeeLogin(db:Db,employeeId:string,actorId:string,confirmedEmail?:string){
  const {data:p,error:prepare}=confirmedEmail!==undefined
@@ -7,7 +6,7 @@ export async function provisionEmployeeLogin(db:Db,employeeId:string,actorId:str
  if(prepare||!p)throw Error(prepare?.message??'Login preparation failed')
  let created:string|null=null,linked=false
  try{
-  const {data,error}=await db.auth.admin.createUser({email:p.username,password:confirmedEmail ? randomBytes(32).toString('hex') : p.initial_password,email_confirm:true,app_metadata:{employee_provision_job:p.job},user_metadata:{full_name:p.full_name}})
+  const {data,error}=await db.auth.admin.createUser({email:p.username,password:confirmedEmail ? crypto.randomUUID() + crypto.randomUUID() : p.initial_password,email_confirm:true,app_metadata:{employee_provision_job:p.job},user_metadata:{full_name:p.full_name}})
   if(error||!data?.user)throw Error('Could not create the sign-in account. Check the email address or contact HR.')
   created=data.user.id
   const {error:commit}=await db.rpc('commit_employee_provision',{p_job:p.job,p_employee:employeeId,p_user:created})
