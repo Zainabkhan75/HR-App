@@ -15,9 +15,9 @@ function campaignResponse(campaign:{recipients:Recipient[]}){
  }))}})
 }
 async function activeAccounts(admin:ReturnType<typeof serviceDb>, ids:string[]){
- const {data,error}=await admin.from('employee_accounts').select('employee_id,user_id').in('employee_id',ids).eq('is_active',true)
+ const {data,error}=await admin.from('employee_accounts').select('employee_id,user_id,login_email').in('employee_id',ids).eq('is_active',true)
  if(error)throw Error('Could not verify employee portal accounts')
- return new Map(data.map(account=>[account.employee_id,account.user_id]))
+ return new Map(data.map(account=>[account.employee_id,{userId:account.user_id,loginEmail:account.login_email}]))
 }
 export async function POST(request:Request){
  if(!sameOriginRequest(request))return json({error:'Request not allowed'},403)
@@ -36,10 +36,11 @@ export async function POST(request:Request){
     const current=await loadEmailRecipients(ctx.db),byId=new Map(current.map(r=>[r.id,r]))
     const accounts=await activeAccounts(admin,input.employee_ids)
     recipients=input.employee_ids.map((id:string)=>{
-     const r=byId.get(id),userId=accounts.get(id)
-     if(!r?.email||!userId)throw Error('Each employee needs an active portal account and a unique email address.')
-     if(employeeMessageText(message.body,r).length>20000)throw Error('The personalized message exceeds 20,000 characters.')
-     return {...r,msgbox_user_id:userId,msgbox_message_id:randomUUID()}
+     const r=byId.get(id),account=accounts.get(id)
+     if(!r||!account?.userId||typeof account.loginEmail!=='string'||!account.loginEmail.trim())throw Error('Each employee needs an active portal account with a sign-in email.')
+     const recipient={...r,email:account.loginEmail,source:'Sign-in email',reason:''}
+     if(employeeMessageText(message.body,recipient).length>20000)throw Error('The personalized message exceeds 20,000 characters.')
+     return {...recipient,msgbox_user_id:account.userId,msgbox_message_id:randomUUID()}
     })
    }
    if(input.attachment!=null){
@@ -75,8 +76,8 @@ export async function POST(request:Request){
   try{
    const current=await loadEmailRecipients(ctx.db),byId=new Map(current.map(r=>[r.id,r]))
    const employeeIds=c.recipients.filter((r:Recipient)=>!r.test).map((r:Recipient)=>r.id)
-   const accounts=employeeIds.length?await activeAccounts(admin,employeeIds):new Map<string,string>()
-   const changed=c.recipients.some((r:Recipient)=>r.test?(r.email!==ctx.user.email||r.id!==ctx.user.id):(!byId.get(r.id)?.email||byId.get(r.id)?.email!==r.email||byId.get(r.id)?.name!==r.name||accounts.get(r.id)!==r.msgbox_user_id))
+   const accounts=employeeIds.length?await activeAccounts(admin,employeeIds):new Map<string,{userId:string;loginEmail:string}>()
+   const changed=c.recipients.some((r:Recipient)=>r.test?(r.email!==ctx.user.email||r.id!==ctx.user.id):(!accounts.get(r.id)?.loginEmail||accounts.get(r.id)?.loginEmail!==r.email||byId.get(r.id)?.name!==r.name||accounts.get(r.id)?.userId!==r.msgbox_user_id))
    if(changed)outcome={status:'failed',result:null,error:'Employee details changed since preview. Refresh and prepare a new preview.'}
    else outcome=await sendEmailBatch(c,key)
   }catch{outcome={status:'uncertain',result:null,error:'Could not confirm sending. Retry this same preview to avoid duplicates.'}}
