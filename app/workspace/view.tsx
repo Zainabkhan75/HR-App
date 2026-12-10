@@ -1,5 +1,6 @@
 'use client'
 import SearchableSelect from '../searchable-select'
+import {readLeaveDocuments} from '../../lib/leave-attachments'
 import DateInput from '../date-input'
 import {displayShortDate} from '../../lib/date-input'
 import {useEffect,useRef,useState} from 'react'
@@ -43,7 +44,7 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
  const maxDate=pilot?(data.year+1)+'-06-30':data.year+'-12-31'
  const partial=pilot&&form.leave_type==='casual'&&form.hours!==undefined
  const lastDate=partial?form.start_date:form.end_date
- const needsBalance=form.leave_type!=='maternity'&&form.leave_type!=='unpaid'
+ const needsBalance=leaveTypes.some(type=>type===form.leave_type)
  const estimate=data.policy && form.start_date>=minDate && lastDate<=maxDate
   ? pilot ? previewHeadOfficeLeave(form.start_date,lastDate,form.leave_type,form.hours??'full-day',data.policy)
    : countLeaveDays(form.start_date,lastDate,data.policy)
@@ -63,11 +64,11 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
   setData(result);setYear(String(result.year));setUncertain(false)
   return result
  }
- async function run(rpc:'leave_action'|'leave_admin'|'leave_cancel_approved',action:string,payload:Payload,success:string,clear?:()=>void){
+ async function run(rpc:'leave_action'|'leave_admin'|'leave_cancel_approved'|'hr_reject_pending_leave',action:string,payload:Payload,success:string,clear?:()=>void){
   if(lock.current||uncertain)return
   lock.current=true;setBusy(true);setError('');setNotice('')
   try{
-   const args=rpc==='leave_cancel_approved'?payload:{p_action:action,p_payload:payload}
+   const args=(rpc==='leave_cancel_approved'||rpc==='hr_reject_pending_leave')?payload:{p_action:action,p_payload:payload}
    const {data:result,error:failure}=await browserDb().rpc(rpc,args)
    if(failure){
     const expected=['22023','40001','42501','23514','23503','22P02','22007','22008'].includes(failure.code)
@@ -96,8 +97,14 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
   if(needsBalance&&(!balance||(availableDays(balance)??0)<estimate)){setError('This request exceeds your available balance.');return}
   const element=e.currentTarget
   const fields=new FormData(element)
+  let documents
+  try { documents=await readLeaveDocuments(fields) } catch (error) {
+   setError(error instanceof Error?error.message:'Could not read supporting documents.')
+   return
+  }
+  fields.delete('supporting_documents')
   const application={...Object.fromEntries(fields),declaration:fields.has('declaration'),medical_certificate:fields.has('medical_certificate')}
-  await run('leave_action','submit',{...form,end_date:lastDate,application},'Leave request submitted to your line manager.',()=>{
+  await run('leave_action','submit',{...form,end_date:lastDate,application,supporting_documents:documents},'Leave request submitted to your line manager.',()=>{
    element.reset()
    setForm(old=>({...old,start_date:'',end_date:'',reason:'',hours:undefined}))
   })
@@ -107,12 +114,28 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
   <div className="ess-section-heading"><h3>{approvals?r.employee_name:titleCase(r.leave_type)+' leave'}{approvals?<span className="muted"> · {r.employee_no}</span>:null}</h3><span className={'status '+r.status}>{titleCase(r.status)}</span></div>
   <p>{displayShortDate(r.start_date)} to {displayShortDate(r.end_date)} · <strong>{r.days} day{r.days===1?'':'s'}</strong>{approvals?' · '+titleCase(r.leave_type):''}</p>
   <p className="request-text">{r.reason}</p>{r.manager_name?<p className="muted">Line manager: {r.manager_name}</p>:null}
+  {approvals&&data.is_leave_partner&&r.status==='pending'&&r.employee_id!==data.employee_id&&<div>
+    <label>HR reason<textarea value={notes[r.id]??''} onChange={e=>setNotes(old=>({...old,[r.id]:e.target.value}))}/></label>
+    <button type="button" disabled={busy||!notes[r.id]?.trim()} onClick={()=>void run('hr_reject_pending_leave','',{p_request_id:r.id,p_reason:notes[r.id]},'Leave rejected and reason recorded.')}>Reject as HR Partner</button>
+  </div>}
   {r.decision_note?<p className="request-text"><strong>Decision note:</strong> {r.decision_note}</p>:null}
+  <button type="button" className="secondary" onClick={async()=>{
+   const {data:files,error}=await browserDb().rpc('read_leave_documents',{p_request:r.id})
+   if(error){setError('Could not load supporting documents.');return}
+   if(!files?.length){setNotice('No supporting documents available.');return}
+   for(const file of files as {filename:string;media_type:string;content:string}[]){
+    const bytes=Uint8Array.from(atob(file.content),c=>c.charCodeAt(0))
+    const url=URL.createObjectURL(new Blob([bytes],{type:file.media_type}))
+    const link=document.createElement('a')
+    link.href=url;link.download=file.filename;link.click()
+    setTimeout(()=>URL.revokeObjectURL(url),60000)
+   }
+  }}>Download supporting documents</button>
   {r.status==='pending'&&approvals&&(r.can_decide??r.manager_employee_id===data.employee_id)?<div>
    <label>Decision note (required to reject)<textarea maxLength={2000} rows={2} value={notes[r.id]??''} disabled={busy} onChange={e=>setNotes(old=>({...old,[r.id]:e.target.value}))}/></label>
    <div className="ess-form-actions"><button disabled={busy||uncertain} onClick={()=>void run('leave_action','decide',{id:r.id,decision:'approved',note:notes[r.id]??''},'Approval recorded.')}>Approve</button><button className="secondary" disabled={busy||uncertain||!notes[r.id]?.trim()} onClick={()=>void run('leave_action','decide',{id:r.id,decision:'rejected',note:notes[r.id]},'Leave request rejected.')}>Reject</button></div>
   </div>:r.status==='pending'&&!approvals?<button className="secondary" disabled={busy||uncertain} onClick={()=>{if(window.confirm('Withdraw this pending leave request?'))void run('leave_action','cancel',{id:r.id},'Leave request withdrawn. Reserved days released.')}}>Withdraw request</button>:null}
-  {approvals&&data.is_hr&&r.status==='approved'&&(
+  {approvals&&(data.is_hr||data.is_leave_partner)&&r.status==='approved'&&(
    cancellation?.id===r.id?<form onSubmit={e=>{
     e.preventDefault()
     if(!cancellation.reason.trim())return
@@ -156,7 +179,7 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
        <label>On Probation?<select name="on_probation" defaultValue="" required disabled={busy}><option value="" disabled>Choose an item</option><option value="yes">Yes</option><option value="no">No</option><option value="unsure">Unsure</option></select></label>
       </div>
       <h4>B &nbsp; LEAVE DETAILS</h4>
-      <div className="family-fields"><label>Leave type<select value={form.leave_type} disabled={busy} onChange={e=>setForm(old=>({...old,leave_type:e.target.value as ApplicationLeaveType,hours:undefined}))}>{(pilot?[...leaveTypes,'maternity','unpaid']:leaveTypes).map(t=><option key={t} value={t}>{titleCase(t)}</option>)}</select></label><label>Available to request<input readOnly value={balance?availableDays(balance)??'Awaiting HR verification':needsBalance?'Not configured':'No paid balance applies'}/></label>{pilot&&form.leave_type==='casual'&&<label>Duration<select value={form.hours??''} disabled={busy} onChange={e=>setForm(old=>({...old,hours:e.target.value==='2'?2:e.target.value==='4'?4:undefined}))}><option value="">Full day</option><option value="2">Short leave · 2 hours (0.25 day)</option><option value="4">Half day · 4 hours (0.5 day)</option></select></label>}<label>From<DateInput required referenceYear={data.year} min={minDate} max={maxDate} value={form.start_date} disabled={busy} onChange={value=>setForm(old=>({...old,start_date:value}))}/></label>{!partial&&<label>To<DateInput required referenceYear={data.year} min={/^\d{4}-\d{2}-\d{2}$/.test(form.start_date)?form.start_date:minDate} max={maxDate} value={form.end_date} disabled={busy} onChange={value=>setForm(old=>({...old,end_date:value}))}/></label>}{partial&&<label>Short Leave Time<input name="short_leave_time" required maxLength={80} placeholder="e.g. 10:00 – 12:00" disabled={busy}/></label>}
+      <div className="family-fields"><label>Leave type<select value={form.leave_type} disabled={busy} onChange={e=>setForm(old=>({...old,leave_type:e.target.value as ApplicationLeaveType,hours:undefined}))}>{(pilot?[...leaveTypes,'maternity','unpaid','paternity','marriage','hajj','compensatory']:leaveTypes).map(t=><option key={t} value={t}>{titleCase(t)}</option>)}</select></label><label>Available to request<input readOnly value={balance?availableDays(balance)??'Awaiting HR verification':needsBalance?'Not configured':'No paid balance applies'}/></label>{pilot&&form.leave_type==='casual'&&<label>Duration<select value={form.hours??''} disabled={busy} onChange={e=>setForm(old=>({...old,hours:e.target.value==='2'?2:e.target.value==='4'?4:undefined}))}><option value="">Full day</option><option value="2">Short leave · 2 hours (0.25 day)</option><option value="4">Half day · 4 hours (0.5 day)</option></select></label>}<label>From<DateInput required referenceYear={data.year} min={minDate} max={maxDate} value={form.start_date} disabled={busy} onChange={value=>setForm(old=>({...old,start_date:value}))}/></label>{!partial&&<label>To<DateInput required referenceYear={data.year} min={/^\d{4}-\d{2}-\d{2}$/.test(form.start_date)?form.start_date:minDate} max={maxDate} value={form.end_date} disabled={busy} onChange={value=>setForm(old=>({...old,end_date:value}))}/></label>}{partial&&<label>Short Leave Time<input name="short_leave_time" required maxLength={80} placeholder="e.g. 10:00 – 12:00" disabled={busy}/></label>}
       {form.leave_type==='maternity'&&<label>Date of Childbirth<input type="date" name="childbirth" required disabled={busy}/></label>}
       <label>Contact During Leave<input name="contact" type="tel" required maxLength={80} disabled={busy} placeholder="Phone number"/></label>
       <label>Work Handed Over To<input name="handover" maxLength={150} disabled={busy} placeholder="Name of colleague"/></label>
@@ -164,10 +187,20 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
       ? form.leave_type==='maternity'?'Select 84 consecutive calendar days.':'Choose dates to preview the leave charge.'
       : estimate===0?'No working days fall within these dates.':(form.leave_type==='maternity'||form.leave_type==='unpaid'?'No. of Calendar Days: ':'No. of Working Days: ')+estimate}</p>
      {needsBalance&&balance&&!balance.verified&&<p className="muted">HR must confirm your opening balance before you can submit this leave type.</p>}<fieldset disabled={busy}>
-      <legend>Documents Attached</legend>
+      <legend>Supporting information</legend>
+      <label>Policy circumstances<select name="policy_case" required defaultValue="">
+       <option value="" disabled>Select the applicable circumstances</option>
+       <option value="ordinary">Standard request</option>
+       <option value="combined">Annual combined with casual or sick leave</option>
+       <option value="notice">Annual leave against notice period</option>
+       <option value="compensatory">Compensatory leave approval</option>
+       <option value="management">Management approval required (extended medical, maternity, marriage, Hajj or Umrah)</option>
+       <option value="exception">Other policy exception requiring CEO approval</option>
+      </select></label>
+      <label>Supporting documents<input type="file" name="supporting_documents" multiple accept=".pdf,.jpg,.jpeg,.png"/></label>
+      <p className="muted">Attach up to three PDFs or images, up to 2 MB each.</p>
       <label><input type="checkbox" name="medical_certificate"/> Medical certificate</label>
       <label>Other: specify<input name="other_document" maxLength={200}/></label>
-      <p className="muted">This records which documents you have. Share the documents separately with HR if requested.</p>
      </fieldset>
      <fieldset disabled={busy}>
       <legend>EMPLOYEE DECLARATION</legend>
@@ -179,7 +212,7 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
     </div>}<h3>My Leave Requests</h3>{requests(data.requests)}</>}
    </section>
    {(!embedded||embeddedMsgBox)&&<section hidden={section!=='inbox'}><h2>My Msgs</h2><p>All your messages, including leave updates. {unread} unread.</p>{data.inbox.length===0?<div className="panel"><p>Your My Msgs is empty.</p></div>:<div className="request-list">{data.inbox.map(item=><article className={'request-card'+(!item.read_at?' inbox-unread':'')+(focusedMessage===item.id?' request-focus':'')} key={item.id} id={'message-'+item.id} tabIndex={-1}><div className="ess-section-heading"><h3>{item.title}</h3><span className="status">{item.completed_at?'Completed':!item.read_at?'Unread':'Read'}</span></div><p className="request-text">{item.body}</p><p className="muted">{item.created_at.slice(0,10)} · {item.kind.replaceAll('_',' ')}</p><div className="ess-form-actions">{item.request_id&&(!embeddedMsgBox||item.kind==='leave_request')?<a className="recovery-action" href={'/workspace?section='+(item.kind==='leave_request'?'approvals':'leave')+'&year='+(item.request_year??data.year)+'&request='+item.request_id}>Open request</a>:null}{!item.read_at?<button className="secondary" disabled={busy||uncertain} onClick={()=>void run('leave_action','read',{id:item.id},'Marked as read.')}>Mark as read</button>:null}</div></article>)}</div>}<p className="muted">Showing the latest 200 messages.</p></section>}
-   {!embedded&&<><section hidden={section!=='approvals'}><h2>{data.is_hr?'Leave overview':'Manager approvals'}</h2><p>{data.is_hr?'HR can monitor all requests. Decisions are made by the line manager.':'Only requests assigned to you through a verified reporting relationship appear here.'}</p>{requests(data.approvals,true)}</section>
+   {!embedded&&<><section hidden={section!=='approvals'}><h2>{data.is_hr||data.is_leave_partner?'Leave overview':'Manager approvals'}</h2><p>{data.is_hr?'HR can monitor all requests. Required approvals depend on the policy circumstances.':'Only requests assigned to you through a verified reporting relationship appear here.'}</p>{requests(data.approvals,true)}</section>
    {data.is_hr?<section hidden={section!=='settings'}><h2>HR setup</h2>
     <div className="panel"><h3>Leave policy · {fyLabel(data.year)}</h3><p>Default entitlements for the fiscal year, 1 July to 30 June. These defaults and the day-counting rule are locked once the year has requests; individual balances can still be corrected below. Public holidays are managed separately in the next panel.</p><form onSubmit={e=>{e.preventDefault();void run('leave_admin','policy',{year:data.year,annual:Number(policy.annual),sick:Number(policy.sick),casual:Number(policy.casual),weekdays_only:policy.weekdays_only},'Leave policy saved.')}}><div className="family-fields">{leaveTypes.map(t=><label key={t}>{titleCase(t)} entitlement<input type="number" required min={0} step={1} value={policy[t]} disabled={busy} onChange={e=>setPolicy(old=>({...old,[t]:e.target.value}))}/></label>)}<label>Count days<select value={policy.weekdays_only?'weekdays':'calendar'} disabled={busy} onChange={e=>setPolicy(old=>({...old,weekdays_only:e.target.value==='weekdays'}))}><option value="weekdays">Monday–Friday only</option><option value="calendar">All calendar days</option></select></label></div><button disabled={busy||uncertain}>Save policy</button></form></div>
     <div className="panel"><h3>Public holidays · {fyLabel(data.year)}</h3><p>Holidays are excluded from working-day leave. Add or delete dates at any time. Leave from today onwards is re-counted automatically and affected employees are told in their My Msgs. If nothing is saved for a fiscal year, the previous year’s dates carry forward on the same day and month and are marked for review.</p>

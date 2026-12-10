@@ -1,4 +1,4 @@
-import type {Policy} from './leave'
+import type {Policy,ApplicationLeaveType} from './leave'
 
 // Leave years are identified by the calendar year in which they start.
 export function leaveYear(date: string): number {
@@ -40,7 +40,7 @@ export const maternityCalendarDays = 84
 export function previewHeadOfficeLeave(
   start: string,
   end: string,
-  type: 'annual' | 'casual' | 'sick' | 'maternity' | 'unpaid',
+  type: ApplicationLeaveType,
   duration: 2 | 4 | 'full-day',
   policy?: Policy,
 ): number | null {
