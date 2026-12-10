@@ -154,8 +154,11 @@ export default function Directory({email}:{email:string}) {
   }
  }
  const activeRows=rows.filter(row=>row.employment_state==='active')
- const noEmailIds=useMemo(()=>new Set(emailRecipients(rows,rows.map(row=>({employee_id:row.id,profile:row.employee_details??null})))
-  .filter(recipient=>!recipient.email).map(recipient=>recipient.id)),[rows])
+ const noEmailIds=useMemo(()=>new Set(rows.filter(row=>{
+  const profile=row.employee_details
+  const hasValidEmail=(value:string|null|undefined)=>!!value?.trim()&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())
+  return !hasValidEmail(profile?.email)&&!hasValidEmail(profile?.personal_email)
+ }).map(row=>row.id)),[rows])
  const exceptionMetrics=[
   {title:'Missing sub-department (active)',rows:activeRows.filter(row=>!row.department?.trim())},
   {title:'Missing reporting line (active)',rows:activeRows.filter(row=>['parent_unassigned','position_unassigned'].includes(hierarchy.get(row.id)?.status??''))},
