@@ -18,12 +18,12 @@ export function emailRecipients(employees:EmailEmployee[],details:EmailDetail[])
 export function validateMessage(subject:unknown,body:unknown):{subject:string;body:string}{
  if(typeof subject!=='string'||!subject.trim()||subject.length>200||/[\r\n]/.test(subject))throw Error('Enter a subject of up to 200 characters on one line')
  if(typeof body!=='string'||!body.trim()||body.length>20000)throw Error('Enter a message of up to 20,000 characters')
- const unknown=body.match(/{{[^{}]+}}/g)?.filter(v=>!['{{name}}','{{employee_id}}','{{login_url}}'].includes(v))
- if(unknown?.length)throw Error('Supported placeholders: {{name}}, {{employee_id}}, {{login_url}}')
+ const unknown=body.match(/{{[^{}]+}}/g)?.filter(v=>!['{{name}}','{{employee_id}}','{{signin_email}}','{{login_url}}'].includes(v))
+ if(unknown?.length)throw Error('Supported placeholders: {{name}}, {{employee_id}}, {{signin_email}}, {{login_url}}')
  return{subject:subject.trim(),body:body.trim()}
 }
 export function employeeMessageText(body:string,r:Recipient){
- return body.replace(/{{name}}/g,()=>r.name).replace(/{{employee_id}}/g,()=>r.employee_no).replace(/{{login_url}}/g,()=>LOGIN_URL)
+ return body.replace(/{{name}}/g,()=>r.name).replace(/{{employee_id}}/g,()=>r.employee_no).replace(/{{signin_email}}/g,()=>r.email??'').replace(/{{login_url}}/g,()=>LOGIN_URL)
 }
 export function emailPayload(c:{subject:string;body:string;reply_to:string;recipients:Recipient[]}){
  return c.recipients.map(r=>({from:EMAIL_FROM,to:[r.email!],reply_to:c.reply_to,subject:c.subject,
