@@ -156,7 +156,7 @@ export default function Directory({email}:{email:string}) {
  const activeRows=rows.filter(row=>row.employment_state==='active')
  const noEmailIds=useMemo(()=>new Set(rows.filter(row=>{
   const profile=row.employee_details
-  const hasValidEmail=(value:string|null|undefined)=>!!value?.trim()&&/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value.trim())
+  const hasValidEmail=(value:string|null|undefined)=>!!value?.trim()&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())
   return !hasValidEmail(profile?.email)&&!hasValidEmail(profile?.personal_email)
  }).map(row=>row.id)),[rows])
  const exceptionMetrics=[
