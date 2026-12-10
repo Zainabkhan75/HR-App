@@ -5,27 +5,25 @@ import {useRef,useState} from 'react'
 import {EMAIL_FROM,LOGIN_URL,MAX_ATTACHMENT_BYTES,emailPayload} from '../../lib/employee-emails'
 import type {Recipient} from '../../lib/employee-emails'
 
-const defaultSubject = 'Your Bandana HR App account is ready'
-const defaultInvitation = `Hi {{name}},
-{{login_url}}
+const newEmployeeSubject = 'Welcome to Bandana | Your HR App login'
+const newEmployeeMessage = `Dear {{name}},
 
-Your Bandana HR App login is ready.
+Welcome to Bandana. Your HR App login is ready.
 
-Use your registered email address to sign in. If you need to set or reset your password, choose Forgot password on the sign-in page.
+Employee ID: {{employee_id}}
+Sign-in email: {{signin_email}}
 
-Once you’re in, please review My Profile, check your Contact Details, and complete Family & Dependants where applicable. You can also view your published payslips under My Payslip.
+To set your password, open https://hr-app-five-psi.vercel.app/forgot-password and enter your sign-in email. Follow the link sent to your inbox. Once signed in, please complete your employee profile.
 
-If you have trouble signing in or notice any details that need correcting, please reply with your full name, {{name}}, and employee ID, {{employee_id}}.
-
-Thank you,
-Zainab Khan
-Human Resources`
+Regards,
+HR Team
+Bandana`
 type Campaign={id:string;subject:string;body:string;reply_to:string;recipients:Recipient[];status:string;error_message:string|null}
 type History={id:string;subject:string;status:string;recipient_count:number;created_at:string;error_message:string|null}
 const statusName=(s:string)=>({accepted:'Accepted by Resend',uncertain:'Unconfirmed',failed:'Failed',draft:'Draft',sending:'Sending'}[s]??s)
 export default function Emails({recipients,counts,adminEmail,configured,history,invitation,invitationUnavailable}:{recipients:Recipient[];counts:{active:number;withoutLogin:number;withoutEmail:number};adminEmail:string;configured:boolean;history:History[];invitation?:{id:string;employeeNo:string;loginEmail:string};invitationUnavailable?:boolean}){
  const [search,setSearch]=useState(invitation?.employeeNo??''),[sourceFilters,setSourceFilters]=useState<string[]>([])
- const [selected,setSelected]=useState<string[]>(invitation?[invitation.id]:[]),[subject,setSubject]=useState(invitation?defaultSubject+" | "+LOGIN_URL:''),[body,setBody]=useState(invitation?defaultInvitation.replace("Your Bandana HR App login is ready.","Your Bandana HR App login is ready.\n\nEmployee ID: {{employee_id}}\nSign-in email: "+invitation.loginEmail):''),[campaign,setCampaign]=useState<Campaign|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[previewIndex,setPreviewIndex]=useState(0)
+ const [selected,setSelected]=useState<string[]>(invitation?[invitation.id]:[]),[messageType,setMessageType]=useState(''),[subject,setSubject]=useState(''),[body,setBody]=useState(''),[campaign,setCampaign]=useState<Campaign|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[previewIndex,setPreviewIndex]=useState(0)
 
  const [attachment,setAttachment]=useState<File|null>(null)
  const attachmentInput=useRef<HTMLInputElement>(null)
@@ -58,6 +56,13 @@ export default function Emails({recipients,counts,adminEmail,configured,history,
   catch(e){setCampaign(c=>c?{...c,status:'uncertain'}:c);setError(e instanceof Error?e.message:'Send could not be confirmed. Retry this same preview.')}finally{setBusy(false)}
  }
  function change(){setCampaign(null);setError('')}
+ function selectMessageType(next:string){
+  if(next===messageType)return
+  if((subject.trim()||body.trim())&&!window.confirm('Changing the message type will replace the current subject and message. Continue?'))return
+  setMessageType(next)
+  if(next==='new_employee'){setSubject(newEmployeeSubject);setBody(newEmployeeMessage)}
+  else{setSubject('');setBody('')}
+ }
  const sample=campaign?emailPayload(campaign)[Math.min(previewIndex,campaign.recipients.length-1)]:null
  const recipientsSort=useTableSort(),historySort=useTableSort()
  if(invitationUnavailable)return <main className="shell"><h1>Invitation unavailable</h1><p>Check the employee’s active login and unique email address.</p><a href="/emails">Back to Send Msg</a></main>
@@ -68,7 +73,7 @@ export default function Emails({recipients,counts,adminEmail,configured,history,
  <p className="muted" role="status">Showing {visibleRecipients.length} of {recipients.length} employees. {selected.length} selected. Up to 100 per send. Selections stay checked when you search or filter.</p>
  <div className="bar recipient-toolbar"><button className="secondary" disabled={locked||!eligibleShown.length} onClick={()=>{change();setSelected(eligibleShown.slice(0,100).map(r=>r.id))}}>Select all eligible shown</button><details><summary>Source / Reason{sourceFilters.length?' ('+sourceFilters.length+')':''}</summary><fieldset><legend>Show any selected source or reason</legend>{sourceOptions.map(value=><label key={value} style={{flexDirection:'row',alignItems:'center'}}><input type="checkbox" style={{width:'auto',minWidth:0,flex:'none'}} checked={sourceFilters.includes(value)} onChange={event=>{const checked=event.target.checked;setSourceFilters(values=>checked?[...values,value]:values.filter(item=>item!==value))}}/>{value}</label>)}<button type="button" className="secondary" disabled={!sourceFilters.length} onClick={()=>setSourceFilters([])}>Clear filter</button></fieldset></details><button className="secondary" disabled={locked} onClick={()=>{change();setSelected([])}}>Clear selection</button></div>
  <div className="tablewrap" style={{maxHeight:400,overflow:'auto'}}><table><thead><tr><th>Select</th>{recipientsSort.heading('employee_no', 'Employee ID')}{recipientsSort.heading('name', 'Name')}{recipientsSort.heading('department', 'Department')}{recipientsSort.heading('email', 'Email')}{recipientsSort.heading('source', 'Source / reason')}</tr></thead><tbody>{recipientsSort.sortRows(visibleRecipients,(row,column)=>column==='source'?row.source||row.reason:row[column as 'employee_no'|'name'|'department'|'email']).map(r=><tr key={r.id}><td><input type="checkbox" aria-label={'Select '+r.name} disabled={locked||!r.email||!selected.includes(r.id)&&selected.length>=100} checked={selected.includes(r.id)} onChange={e=>{change();setSelected(ids=>e.target.checked?[...ids,r.id]:ids.filter(id=>id!==r.id))}}/></td><td>{r.employee_no}</td><td>{r.name}</td><td>{r.department}</td><td>{r.email??'Excluded'}</td><td>{r.source||r.reason}</td></tr>)}</tbody></table></div>{!visibleRecipients.length&&<p>No employees match your filters.</p>}</section>
- <section className="panel"><h2>2. Write the message</h2><label>Subject<input maxLength={200} value={subject} disabled={locked} onChange={e=>{change();setSubject(e.target.value)}}/></label><label>Message<textarea rows={10} maxLength={20000} value={body} disabled={locked} onChange={e=>{change();setBody(e.target.value)}} style={{width:'100%',font:'inherit',padding:12}}/></label><label>Attachment (optional)<input ref={attachmentInput} type="file" disabled={locked} onChange={event=>{
+ <section className="panel"><h2>2. Write the message</h2><label>Message type<select value={messageType} disabled={locked} onChange={e=>selectMessageType(e.target.value)}><option value="" disabled>Choose a message type</option><option value="new_employee">New employee email</option><option value="custom">Custom</option></select></label><label>Subject<input maxLength={200} value={subject} disabled={locked} onChange={e=>{change();setSubject(e.target.value)}}/></label><label>Message<textarea rows={10} maxLength={20000} value={body} disabled={locked} onChange={e=>{change();setBody(e.target.value)}} style={{width:'100%',font:'inherit',padding:12}}/></label><label>Attachment (optional)<input ref={attachmentInput} type="file" disabled={locked} onChange={event=>{
   change()
   const file=event.target.files?.[0]??null
   if(file&&(file.size===0||file.size>MAX_ATTACHMENT_BYTES)){
@@ -78,7 +83,7 @@ export default function Emails({recipients,counts,adminEmail,configured,history,
    return
   }
   setAttachment(file)
- }}/></label>{attachment&&<button type="button" className="secondary" disabled={locked} onClick={()=>{change();setAttachment(null);if(attachmentInput.current)attachmentInput.current.value=""}}>Remove attachment</button>}<p className="muted">One file up to 2 MiB for one recipient. The attachment is included in the email.</p><p className="muted">Optional placeholders: {'{{name}}'}, {'{{employee_id}}'}, {'{{login_url}}'}. Login URL: {LOGIN_URL}. Keep passwords and reset codes out of the message text.</p><div className="bar"><button disabled={locked||!selected.length} onClick={()=>void prepare(false)}>Preview selected employees</button><button className="secondary" disabled={locked||!adminEmail} onClick={()=>void prepare(true)}>Prepare test to me</button></div></section>
+ }}/></label>{attachment&&<button type="button" className="secondary" disabled={locked} onClick={()=>{change();setAttachment(null);if(attachmentInput.current)attachmentInput.current.value=""}}>Remove attachment</button>}<p className="muted">One file up to 2 MiB for one recipient. The attachment is included in the email.</p><p className="muted">Optional placeholders: {'{{name}}'}, {'{{employee_id}}'}, {'{{signin_email}}'}, {'{{login_url}}'}. Login URL: {LOGIN_URL}. Keep passwords and reset codes out of the message text.</p><div className="bar"><button disabled={locked||!selected.length} onClick={()=>void prepare(false)}>Preview selected employees</button><button className="secondary" disabled={locked||!adminEmail} onClick={()=>void prepare(true)}>Prepare test to me</button></div></section>
  {error&&<p className="error" role="alert">{error}</p>}
  {campaign&&<section className="panel"><h2>3. Review and send</h2><p role="status"><strong>{statusName(campaign.status)}</strong> · {campaign.recipients.length} recipient{campaign.recipients.length!==1?'s':''}</p>{campaign.error_message&&<p className="error">{campaign.error_message}</p>}<p>Subject: <strong>{campaign.subject}</strong><br/>From: {EMAIL_FROM}<br/>Reply to: {campaign.reply_to}</p>
  <label>Preview recipient<SearchableSelect value={previewIndex} onChange={e=>setPreviewIndex(Number(e.target.value))}>{campaign.recipients.map((r,i)=><option key={r.id} value={i}>{r.employee_no} · {r.name} · {r.email}</option>)}</SearchableSelect></label>
