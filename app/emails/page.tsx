@@ -13,18 +13,24 @@ export default async function EmailPage({searchParams}:{searchParams:Promise<{in
    admin.from('employee_accounts').select('employee_id,login_email,is_active').limit(2000),
   ])
   if(accounts.error)throw accounts.error
-  const linked=new Set(accounts.data.filter(account=>account.is_active).map(account=>account.employee_id))
-  const active=recipients.filter(recipient=>recipient.reason!=='Inactive employee')
+  const linked=new Map(accounts.data.filter(account=>account.is_active).map(account=>[account.employee_id,account]))
+  const choices=recipients.map(r=>{
+   if(r.reason==='Inactive employee')return r
+   const account=linked.get(r.id)
+   return account?.login_email
+    ? {...r,email:account.login_email,source:'Sign-in email',reason:''}
+    : {...r,email:null,source:'',reason:account?'Missing sign-in email':'No active portal account'}
+  })
+  const active=choices.filter(recipient=>recipient.reason!=='Inactive employee')
   const counts={
    active:active.length,
-   withoutLogin:active.filter(recipient=>recipient.email&&!linked.has(recipient.id)).length,
+   withoutLogin:recipients.filter(recipient=>recipient.reason!=='Inactive employee'&&recipient.email&&!linked.has(recipient.id)).length,
    withoutEmail:active.filter(recipient=>!recipient.email).length,
   }
   const {invite}=await searchParams
   const recipient=invite ? active.find(row=>row.employee_no===invite&&row.email) : undefined
-  const account=recipient && accounts.data.find(row=>row.employee_id===recipient.id&&row.is_active)
+  const account=recipient && linked.get(recipient.id)
   const invitation=recipient&&account ? {id:recipient.id,employeeNo:recipient.employee_no,loginEmail:account.login_email} : undefined
-  const choices=recipients.map(r=>r.email&&!linked.has(r.id)?{...r,email:null,source:'',reason:'No active portal account'}:r)
   return <Emails key={invite??""} recipients={invitation&&recipient?[recipient]:choices} counts={counts} adminEmail={ctx.user.email??''} configured={!!process.env.RESEND_API_KEY?.trim()} history={history??[]} invitation={invitation} invitationUnavailable={!!invite&&!invitation}/>
  }
  catch{return <main className="shell"><h1>Send Msg</h1><p>Could not load employee messaging. Please refresh.</p><a href="/employees">Employee directory</a></main>}
