@@ -102,7 +102,145 @@ BEGIN
  END IF;
 
  v_probation_text := NULLIF(BTRIM(v_profile->>'probation'), '');
- IF v_joining IS NULL OR v_probation_text !~ '^[0-6]( months?)?$' THEN
+ IF v_joining IS NULL OR v_probation_text IS NULL OR v_probation_text !~ '^[0-6]( months?)?
+  RETURN NULL;
+ END IF;
+
+ v_months := LEFT(v_probation_text, 1)::integer;
+ RETURN (v_joining + MAKE_INTERVAL(months => v_months))::date;
+END
+$function$;
+
+REVOKE ALL ON FUNCTION hrms_private.leave_confirmation_date(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION hrms_private.leave_confirmation_date(uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION hrms_private.policy_leave_route(emp uuid, manager_user uuid, req public.leave_requests, form jsonb)
+RETURNS uuid[]
+LANGUAGE plpgsql
+SET search_path TO ''
+AS $function$
+DECLARE
+ result uuid[] := ARRAY[manager_user];
+ special text := COALESCE(form->>'policy_case', 'ordinary');
+ confirmation date;
+ on_probation boolean;
+ needs_ceo boolean;
+ needs_section boolean;
+ candidate record;
+ selected uuid;
+ matches integer;
+BEGIN
+ IF special NOT IN ('ordinary', 'combined', 'notice', 'compensatory', 'management', 'exception') THEN
+  RAISE EXCEPTION 'Choose a valid policy case' USING errcode = '22023';
+ END IF;
+
+ confirmation := hrms_private.leave_confirmation_date(emp);
+ IF confirmation IS NULL THEN
+  RAISE EXCEPTION 'HR must record a valid Date of Confirmation before leave can be submitted'
+   USING errcode = '22023';
+ END IF;
+ on_probation := req.start_date < confirmation;
+
+ needs_ceo := req.leave_type = 'hajj'
+  OR special IN ('management', 'exception')
+  OR (on_probation AND (req.leave_type = 'annual' OR req.days > 5))
+  OR (req.leave_type = 'unpaid' AND req.days > 15);
+ needs_section := req.leave_type = 'compensatory'
+  OR needs_ceo
+  OR special IN ('combined', 'notice', 'compensatory')
+  OR req.leave_type = 'unpaid';
+
+ IF NOT needs_section THEN
+  RETURN result;
+ END IF;
+
+ FOR candidate IN
+  WITH RECURSIVE chain AS (
+   SELECT p.id, p.reports_to_position_id, p.designation_id, ARRAY[p.id] seen, 0 depth
+   FROM public.employees e
+   JOIN public.position_records p ON p.id = e.position_id
+   WHERE e.id = emp
+   UNION ALL
+   SELECT p.id, p.reports_to_position_id, p.designation_id, c.seen || p.id, c.depth + 1
+   FROM chain c
+   JOIN public.position_records p ON p.id = c.reports_to_position_id
+   WHERE NOT p.id = ANY(c.seen)
+    AND p.archived_at IS NULL
+  )
+  SELECT * FROM chain
+  WHERE depth > 0
+   AND designation_id IN (204, 200)
+  ORDER BY depth
+ LOOP
+  SELECT COUNT(*), MIN(a.user_id::text)::uuid
+  INTO matches, selected
+  FROM public.employees e
+  LEFT JOIN public.employee_accounts a
+   ON a.employee_id = e.id
+   AND a.is_active
+  WHERE e.position_id = candidate.id
+   AND e.employment_state = 'active';
+
+  IF matches = 0 THEN
+   CONTINUE;
+  END IF;
+  IF matches <> 1 OR selected IS NULL OR selected = auth.uid() THEN
+   RAISE EXCEPTION 'HR must confirm the approval position and sign-in account'
+    USING errcode = '22023';
+  END IF;
+
+  IF needs_section OR candidate.designation_id = 200 THEN
+   IF NOT selected = ANY(result) THEN
+    result := ARRAY_APPEND(result, selected);
+   END IF;
+   needs_section := FALSE;
+  END IF;
+
+  IF candidate.designation_id = 200 THEN
+   needs_ceo := FALSE;
+  END IF;
+  EXIT WHEN NOT needs_ceo;
+ END LOOP;
+
+ IF needs_section OR needs_ceo THEN
+  RAISE EXCEPTION 'The required approval position is missing. Contact HR.'
+   USING errcode = '22023';
+ END IF;
+
+ RETURN result;
+END
+$function$;
+
+REVOKE ALL ON FUNCTION hrms_private.policy_leave_route(uuid, uuid, public.leave_requests, jsonb)
+ FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.leave_workspace(p_year integer)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SET search_path TO ''
+AS $function$
+DECLARE
+ v_result jsonb;
+ v_employee uuid;
+BEGIN
+ IF NOT public.is_hr_admin()
+  AND NOT hrms_private.is_leave_partner()
+  AND NOT hrms_private.leave_pilot_access(false)
+  AND NOT hrms_private.leave_applications_open() THEN
+  RAISE EXCEPTION 'Leave and Inbox are coming in Phase 2' USING errcode = '42501';
+ END IF;
+
+ v_result := hrms_private.leave_workspace(p_year);
+ v_employee := NULLIF(v_result->>'employee_id', '')::uuid;
+ RETURN v_result || jsonb_build_object(
+  'is_leave_partner', hrms_private.is_leave_partner(),
+  'pilot_applicant', hrms_private.leave_applications_open(),
+  'confirmation_date', hrms_private.leave_confirmation_date(v_employee)
+ );
+END
+$function$;
+ THEN
   RETURN NULL;
  END IF;
 
