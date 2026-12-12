@@ -101,12 +101,14 @@ BEGIN
   END IF;
  END IF;
 
- v_probation_text := NULLIF(BTRIM(v_profile->>'probation'), '');
- IF v_joining IS NULL OR v_probation_text IS NULL OR v_probation_text !~ '^[0-6]( months?)?
+ v_probation_text := LOWER(NULLIF(BTRIM(v_profile->>'probation'), ''));
+ v_probation_text := REPLACE(v_probation_text, ' months', '');
+ v_probation_text := REPLACE(v_probation_text, ' month', '');
+ IF v_joining IS NULL OR v_probation_text NOT IN ('0', '1', '2', '3', '4', '5', '6') THEN
   RETURN NULL;
  END IF;
 
- v_months := LEFT(v_probation_text, 1)::integer;
+ v_months := v_probation_text::integer;
  RETURN (v_joining + MAKE_INTERVAL(months => v_months))::date;
 END
 $function$;
