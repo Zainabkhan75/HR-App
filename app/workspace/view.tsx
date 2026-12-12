@@ -2,7 +2,7 @@
 import SearchableSelect from '../searchable-select'
 import {readLeaveDocuments} from '../../lib/leave-attachments'
 import DateInput from '../date-input'
-import {displayShortDate} from '../../lib/date-input'
+import {displayShortDate,isIsoDate} from '../../lib/date-input'
 import {useEffect,useRef,useState} from 'react'
 import type {FormEvent} from 'react'
 import type {EmployeeProfile} from '../../lib/ess-profile'
@@ -38,6 +38,8 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
  useEffect(()=>{onUnreadChange?.(unread)},[onUnreadChange,unread])
  const pending=data.approvals.filter(r=>r.status==='pending').length
  const balance=data.balances.find(b=>b.type===form.leave_type)
+ const probationAtLeaveStart=isIsoDate(form.start_date)&&data.confirmation_date
+  ?form.start_date<data.confirmation_date:null
  // July–June rules now apply to every applicant; pilot_applicant only decides who sees the application form.
  const pilot=true
  const minDate=data.year+(pilot?'-07-01':'-01-01')
@@ -56,7 +58,7 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
   openingEmployee(employeeId)
   setAssignment({employee_id:employeeId})
  }
- const canSubmit=!!data.employee_id&&!!data.policy&&!!data.manager?.ready&&(!needsBalance||!!balance?.verified)&&!busy&&!uncertain
+ const canSubmit=!!data.employee_id&&!!data.policy&&!!data.confirmation_date&&!!data.manager?.ready&&(!needsBalance||!!balance?.verified)&&!busy&&!uncertain
  async function refresh(selectedYear=data.year){
   const {data:loaded,error:failure}=await browserDb().rpc(data.msgbox_only?'msgbox_workspace':'leave_workspace',{p_year:selectedYear})
   if(failure||!loaded)throw Error('Could not reload leave and inbox details. Please try Refresh again.')
@@ -176,7 +178,7 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
         <label>Sub-department<input readOnly value={employee.department??''}/></label>
         <label>Designation<input readOnly value={employee.designation??''}/></label>
        </>}
-       <label>On Probation?<select name="on_probation" defaultValue="" required disabled={busy}><option value="" disabled>Choose an item</option><option value="yes">Yes</option><option value="no">No</option><option value="unsure">Unsure</option></select></label>
+       <label>On Probation?<input readOnly value={probationAtLeaveStart===null?(data.confirmation_date?'Select a valid leave start date':'HR needs to complete probation details'):probationAtLeaveStart?'Yes':'No'}/></label>{data.confirmation_date&&<p className="muted">Based on Date of Confirmation {displayShortDate(data.confirmation_date)} and the leave start date.</p>}{!data.confirmation_date&&<p className="error">HR must record your joining date and probation months before you can submit leave.</p>}
       </div>
       <h4>B &nbsp; LEAVE DETAILS</h4>
       <div className="family-fields"><label>Leave type<select value={form.leave_type} disabled={busy} onChange={e=>setForm(old=>({...old,leave_type:e.target.value as ApplicationLeaveType,hours:undefined}))}>{(pilot?[...leaveTypes,'maternity','unpaid','paternity','marriage','hajj','compensatory']:leaveTypes).map(t=><option key={t} value={t}>{titleCase(t)}</option>)}</select></label><label>Available to request<input readOnly value={balance?availableDays(balance)??'Awaiting HR verification':needsBalance?'Not configured':'No paid balance applies'}/></label>{pilot&&form.leave_type==='casual'&&<label>Duration<select value={form.hours??''} disabled={busy} onChange={e=>setForm(old=>({...old,hours:e.target.value==='2'?2:e.target.value==='4'?4:undefined}))}><option value="">Full day</option><option value="2">Short leave · 2 hours (0.25 day)</option><option value="4">Half day · 4 hours (0.5 day)</option></select></label>}<label>From<DateInput required referenceYear={data.year} min={minDate} max={maxDate} value={form.start_date} disabled={busy} onChange={value=>setForm(old=>({...old,start_date:value}))}/></label>{!partial&&<label>To<DateInput required referenceYear={data.year} min={/^\d{4}-\d{2}-\d{2}$/.test(form.start_date)?form.start_date:minDate} max={maxDate} value={form.end_date} disabled={busy} onChange={value=>setForm(old=>({...old,end_date:value}))}/></label>}{partial&&<label>Short Leave Time<input name="short_leave_time" required maxLength={80} placeholder="e.g. 10:00 – 12:00" disabled={busy}/></label>}

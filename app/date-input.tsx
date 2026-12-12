@@ -9,9 +9,9 @@ export default function DateInput({value,onChange,required,disabled,min,max,refe
  const today=new Date().toISOString().slice(0,10)
  const upperBound=max??(birthDate?today:undefined)
  const inRange=(date:string)=>(!min||date>=min)&&(!upperBound||date<=upperBound)
- const invalidDateMessage=birthDate?'Enter a valid date of birth on or before today. Use DD/MM/YYYY for the exact year.':'Enter a valid date in DD/MM/YY or DD/MM/YYYY within the allowed range.'
+ const invalidDateMessage=birthDate?'Enter a valid date of birth on or before today. Use DD/MM/YYYY for the exact year.':'Enter a valid date within the allowed range. Use DD/MM/YY or DD/MM/YYYY. MM/DD is also accepted when the day is greater than 12.'
  const displayValue=isIsoDate(value)?value.split('-').reverse().join('/'):value
- return <input type="text" inputMode="numeric" placeholder="DD/MM/YYYY" title="DD/MM/YY or DD/MM/YYYY"
+ return <input type="text" inputMode="numeric" placeholder="DD/MM/YYYY" title="DD/MM/YY or DD/MM/YYYY. Unambiguous MM/DD dates are also accepted."
   required={required} disabled={disabled} value={edit?.value===value?edit.text:displayValue}
   onChange={event=>{
    const input=event.currentTarget
