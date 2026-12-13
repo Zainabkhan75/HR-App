@@ -30,6 +30,7 @@ export function safeWorkspaceNext(value:string|null):string|null{
  try{
   const u=new URL(value,'https://local.invalid')
   if(u.origin!=='https://local.invalid')return null
+  if(u.pathname==='/portal'&&u.searchParams.get('section')==='leave')return '/portal?section=leave'
   if(u.pathname==='/workspace')return u.pathname+u.search
   if(u.pathname==='/portal'&&u.searchParams.get('section')==='msgbox'){
    const message=u.searchParams.get('message')
