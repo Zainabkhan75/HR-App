@@ -47,9 +47,9 @@ function TeamHierarchy({team}:{team:Team[]}) {
  <ul>{groups.filter(group=>group[0].depth===1).map(group=>branch(group))}</ul></>
 }
 
-export default function Portal({initialProfile,organisation,organisationUnavailable=false,team,hasTeam,teamUnavailable=false,isAdmin=false,leaveData,msgboxData,showMsgBox,focusedMessage}:{leaveData?:WorkspaceData;msgboxData?:WorkspaceData;showMsgBox:boolean;focusedMessage?:string;isAdmin?:boolean;initialProfile:EmployeeProfile;organisation:EmployeeOrganisation|null;organisationUnavailable?:boolean;team:Team[];hasTeam:boolean;teamUnavailable?:boolean}){
+export default function Portal({initialProfile,organisation,organisationUnavailable=false,team,hasTeam,teamUnavailable=false,isAdmin=false,leaveData,msgboxData,showMsgBox,showLeave=false,focusedMessage}:{leaveData?:WorkspaceData;msgboxData?:WorkspaceData;showLeave?:boolean;showMsgBox:boolean;focusedMessage?:string;isAdmin?:boolean;initialProfile:EmployeeProfile;organisation:EmployeeOrganisation|null;organisationUnavailable?:boolean;team:Team[];hasTeam:boolean;teamUnavailable?:boolean}){
  const [profile,setProfile]=useState(initialProfile)
- const [tab,setTab]=useState<Tab>(showMsgBox?'msgbox':'profile')
+ const [tab,setTab]=useState<Tab>(showMsgBox?'msgbox':showLeave?'leave':'profile')
  const [unread,setUnread]=useState(()=>msgboxData?.unread_count??msgboxData?.inbox.filter(message=>!message.read_at).length??0)
  const [draft,setDraft]=useState(()=>contactDraft(initialProfile.contacts))
  const [contactVersion,setContactVersion]=useState(initialProfile.profile_updated_at)
@@ -115,13 +115,14 @@ export default function Portal({initialProfile,organisation,organisationUnavaila
   <header className="ess-header"><div className="bandana-heading"><img src="/bandana-logo.png" alt="" width={44} height={44}/><div><div className="eyebrow">BANDANA / SEIDOHR</div><h1>Welcome, {employee.full_name}</h1><p>{employee.employee_no}  |  {display(employee.designation)}</p></div></div><div className="head-actions">{isAdmin?<a href="/employees">Admin Portal</a>:null}<button type="button" className="secondary" disabled={busy||familyBusy||profileBusy} onClick={()=>void logOut()}>Sign out</button></div></header>
   <nav className="ess-nav" aria-label="Self-service sections">
    {tabs.map(([key,label])=><button key={key} type="button" aria-pressed={tab===key} className={tab===key?'ess-nav-active':''} onClick={()=>setTab(key)}>{label}{((key==='contact'&&dirty)||(key==='family'&&familyDirty)||(key==='profile'&&profileDirty))?' *':''}</button>)}
-   {leaveData&&<button type="button" aria-pressed={tab==='leave'} className={tab==='leave'?'ess-nav-active':''} onClick={()=>setTab('leave')}>Leave</button>}
+   {leaveData&&<button type="button" aria-pressed={tab==='leave'} className={tab==='leave'?'ess-nav-active':''} onClick={()=>setTab('leave')}>My Leave</button>}
    <button type="button" aria-pressed={tab==='msgbox'} aria-label={unread>0?'My Msgs, '+unread+' unread '+(unread===1?'message':'messages'):'My Msgs'} className={'msgbox-tab'+(tab==='msgbox'?' ess-nav-active':'')} onClick={()=>setTab('msgbox')}>
     My Msgs{unread>0&&<span className="msgbox-unread-badge" aria-hidden="true">{unread}</span>}
    </button>
    {hasTeam&&<button type="button" aria-pressed={tab==='team'} className={tab==='team'?'ess-nav-active':''} onClick={()=>setTab('team')}>My Team</button>}
   </nav>
   {teamUnavailable&&<p role="alert">Team information could not be loaded.</p>}
+  {tab==='leave'&&!leaveData&&<p role="alert">My Leave is unavailable. Please refresh or contact HR.</p>}
   {leaveData&&<div hidden={tab!=='leave'}>
    <Workspace initialData={leaveData} initialSection="leave" employee={employee} embedded/>
   </div>}
