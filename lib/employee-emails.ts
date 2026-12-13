@@ -25,10 +25,38 @@ export function validateMessage(subject:unknown,body:unknown):{subject:string;bo
 export function employeeMessageText(body:string,r:Recipient){
  return body.replace(/{{name}}/g,()=>r.name).replace(/{{employee_id}}/g,()=>r.employee_no).replace(/{{signin_email}}/g,()=>r.email??'').replace(/{{login_url}}/g,()=>LOGIN_URL)
 }
+export function messageParts(body:string){
+ const parts:{text:string;href?:string}[]=[]
+ let cursor=0
+ for(const match of body.matchAll(/\bhttps?:\/\/[^\s<>"‘’“”]+/gi)){
+  const start=match.index!
+  let text=match[0].replace(/[.,;:!?']+$/,'')
+  if(text.endsWith(')')&&text.split(')').length>text.split('(').length)text=text.slice(0,-1)
+  try{
+   const url=new URL(text)
+   if(url.username||url.password||!['http:','https:'].includes(url.protocol))continue
+   if(start>cursor)parts.push({text:body.slice(cursor,start)})
+   parts.push({text,href:url.href})
+   cursor=start+text.length
+  }catch{continue}
+ }
+ if(cursor<body.length)parts.push({text:body.slice(cursor)})
+ return parts
+}
+
+function messageHtml(body:string){
+ const escape=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
+ return messageParts(body).map(({text,href})=>href
+  ? '<a href="'+escape(href)+'">'+escape(text)+'</a>'
+  : escape(text).replace(/\r\n?|\n/g,'<br>')).join('')
+}
+
 export function emailPayload(c:{subject:string;body:string;reply_to:string;recipients:Recipient[]}){
- return c.recipients.map(r=>({from:EMAIL_FROM,to:[r.email!],reply_to:c.reply_to,subject:c.subject,
- text:employeeMessageText(c.body,r)+(r.msgbox_message_id?'\n\nOpen in My Msgs: '+new URL('/portal?section=msgbox&message='+r.msgbox_message_id,LOGIN_URL).href:''),
- ...(r.attachment?{attachments:[r.attachment]}:{})}))
+ return c.recipients.map(r=>{
+ const text=employeeMessageText(c.body,r)+(r.msgbox_message_id?'\n\nOpen in My Msgs: '+new URL('/portal?section=msgbox&message='+r.msgbox_message_id,LOGIN_URL).href:'')
+ return {from:EMAIL_FROM,to:[r.email!],reply_to:c.reply_to,subject:c.subject,
+ text,html:messageHtml(text),
+ ...(r.attachment?{attachments:[r.attachment]}:{})}})
 }
 export async function sendEmailBatch(c:{id:string;subject:string;body:string;reply_to:string;recipients:Recipient[]},key:string,fetcher:typeof fetch=fetch){
  if(!key.trim())throw Error('Add RESEND_API_KEY in Vercel before sending')
