@@ -8,7 +8,7 @@ import type {FormEvent} from 'react'
 import type {EmployeeProfile} from '../../lib/ess-profile'
 import {browserDb} from '../../lib/supabase'
 import {availableDays,countLeaveDays,employeeLeaveData,leaveTypes,titleCase} from '../../lib/leave'
-import {fyLabel,previewHeadOfficeLeave} from '../../lib/head-office-leave'
+import {fyLabel,leaveYear,previewHeadOfficeLeave} from '../../lib/head-office-leave'
 import type {WorkspaceData,LeaveRequest,LeaveType,ApplicationLeaveType} from '../../lib/leave'
 type Section='leave'|'inbox'|'approvals'|'settings'
 type Payload=Record<string,unknown>
@@ -46,8 +46,11 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
  const maxDate=pilot?(data.year+1)+'-06-30':data.year+'-12-31'
  const partial=pilot&&form.leave_type==='casual'&&form.hours!==undefined
  const lastDate=partial?form.start_date:form.end_date
+ const startFiscalYear=isIsoDate(form.start_date)?leaveYear(form.start_date):null
+ const endFiscalYear=isIsoDate(lastDate)?leaveYear(lastDate):null
+ const crossesFiscalYear=startFiscalYear!==null&&endFiscalYear!==null&&startFiscalYear!==endFiscalYear
  const needsBalance=leaveTypes.some(type=>type===form.leave_type)
- const estimate=data.policy && form.start_date>=minDate && lastDate<=maxDate
+ const estimate=data.policy && startFiscalYear===data.year && endFiscalYear===data.year
   ? pilot ? previewHeadOfficeLeave(form.start_date,lastDate,form.leave_type,form.hours??'full-day',data.policy)
    : countLeaveDays(form.start_date,lastDate,data.policy)
   : null
@@ -84,10 +87,10 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
   }catch{setUncertain(true);setError('Connection interrupted. Refresh to check whether your action was saved before trying again.')}
   finally{lock.current=false;setBusy(false)}
  }
- async function reload(selectedYear=data.year){
+ async function reload(selectedYear=data.year,preserveForm=false){
   if(lock.current)return
   lock.current=true;setBusy(true);setError('')
-  try{const loaded=await refresh(selectedYear);if(selectedYear!==data.year){setForm({leave_type:'annual',start_date:'',end_date:'',reason:'',hours:undefined});setOpening(old=>({...old,taken:''}));setPolicy({annual:String(loaded.policy?.annual??10),sick:String(loaded.policy?.sick??10),casual:String(loaded.policy?.casual??10),weekdays_only:loaded.policy?.weekdays_only??true,holidays:loaded.policy?.holidays.map(displayShortDate).join('\n')??''})}}
+  try{const loaded=await refresh(selectedYear);if(selectedYear!==data.year&&!preserveForm){setForm({leave_type:'annual',start_date:'',end_date:'',reason:'',hours:undefined});setOpening(old=>({...old,taken:''}));setPolicy({annual:String(loaded.policy?.annual??10),sick:String(loaded.policy?.sick??10),casual:String(loaded.policy?.casual??10),weekdays_only:loaded.policy?.weekdays_only??true,holidays:loaded.policy?.holidays.map(displayShortDate).join('\n')??''})}}
   catch(e){setError(e instanceof Error?e.message:'Could not reload.')}
   finally{lock.current=false;setBusy(false)}
  }
@@ -157,14 +160,14 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
  </article>)}</div>}
  const content=<div className={embedded&&!embeddedMsgBox?undefined:"work-content"}>
 
-   {(!embedded||section==='leave')&&<div className="workspace-toolbar">{section!=='inbox'&&<form onSubmit={e=>{e.preventDefault();const selected=Number(year);if(selected<2020||selected>2100)return;if((form.reason||form.start_date||form.end_date)&&!window.confirm('Change year and clear your unsaved leave application?'))return;void reload(selected)}}><label>Fiscal year starting (July)<input type="number" min={2020} max={2100} required value={year} disabled={busy} onChange={e=>setYear(e.target.value)}/></label><button className="secondary" disabled={busy}>Load year</button></form>}<button className="secondary" disabled={busy} onClick={()=>void reload()}>{busy?'Please wait...':'Refresh'}</button></div>}
+   {(!embedded||section==='leave')&&<div className="workspace-toolbar">{section!=='inbox'&&data.is_hr&&<form onSubmit={e=>{e.preventDefault();const selected=Number(year);if(selected<2020||selected>2100)return;if((form.reason||form.start_date||form.end_date)&&!window.confirm('Change year and clear your unsaved leave application?'))return;void reload(selected)}}><label>Fiscal year starting (July)<input type="number" min={2020} max={2100} required value={year} disabled={busy} onChange={e=>setYear(e.target.value)}/></label><button className="secondary" disabled={busy}>Load year</button></form>}<button className="secondary" disabled={busy} onClick={()=>void reload()}>{busy?'Please wait...':'Refresh'}</button></div>}
    {error?<p role="alert" className="error">{error}</p>:null}{notice?<p role="status" className="notice">{notice}</p>:null}
    {embeddedMsgBox&&<div className="workspace-toolbar"><button type="button" className="secondary" disabled={busy} onClick={()=>void reload()}>{busy?'Please wait...':'Refresh messages'}</button></div>}
    <section hidden={section!=='leave'}><div className="ess-section-heading">
      <h2>My leave · {fyLabel(data.year)}</h2>
     </div>
     {!data.employee_id?<p className="panel">This HR account is not linked to an employee record. Use HR setup to configure leave and Leave overview to monitor requests.</p>:<>
-    <p className="muted">You can enter leave you already took. To enter dates in an earlier fiscal year, load the year in which the leave began.</p>
+    <p className="muted">The year is selected automatically from your leave start date. Requests must stay within one financial year; for dates spanning 30 June, submit a request for each financial year.</p>
     {!data.policy?<p className="error">HR has not configured this leave year yet.</p>:<p className="muted">{pilot?'July–June':'January–December'} · {data.policy.weekdays_only?'Monday–Friday; weekends excluded':'Calendar days'} · {data.policy.holidays.length} company holiday(s) excluded.</p>}
     {holidays.length>0&&<details className="panel"><summary>Company holidays · {fyLabel(data.year)}</summary><ul>{holidays.map(h=><li key={h.date}>{displayShortDate(h.date)} · {h.name}{h.needs_review?' (expected; date to be confirmed)':''}</li>)}</ul></details>}
     <div className="leave-balances">{data.balances.map(b=><article className="panel" key={b.type}><h3>{titleCase(b.type)}</h3><strong className="balance-number">{b.entitlement??'—'} <small>days entitled</small></strong><dl><div><dt>Taken to date</dt><dd>{b.verified?b.taken:'HR verification needed'}</dd></div><div><dt>Approved, upcoming</dt><dd>{b.approved-Math.max(0,b.taken-(b.opening_taken??0))}</dd></div><div><dt>Pending approval</dt><dd>{b.pending}</dd></div><div><dt>Available leave</dt><dd>{availableDays(b)??'HR verification needed'}</dd></div></dl>{!b.verified?<p className="muted">No historical usage has been assumed. Ask HR to confirm your opening balance.</p>:null}</article>)}</div>
@@ -181,28 +184,17 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
        <label>On Probation?<input readOnly value={probationAtLeaveStart===null?(data.confirmation_date?'Select a valid leave start date':'HR needs to complete probation details'):probationAtLeaveStart?'Yes':'No'}/></label>{data.confirmation_date&&<p className="muted">Based on Date of Confirmation {displayShortDate(data.confirmation_date)} and the leave start date.</p>}{!data.confirmation_date&&<p className="error">HR must record your joining date and probation months before you can submit leave.</p>}
       </div>
       <h4>B &nbsp; LEAVE DETAILS</h4>
-      <div className="family-fields"><label>Leave type<select value={form.leave_type} disabled={busy} onChange={e=>setForm(old=>({...old,leave_type:e.target.value as ApplicationLeaveType,hours:undefined}))}>{(pilot?[...leaveTypes,'maternity','unpaid','paternity','marriage','hajj','compensatory']:leaveTypes).map(t=><option key={t} value={t}>{titleCase(t)}</option>)}</select></label><label>Available to request<input readOnly value={balance?availableDays(balance)??'Awaiting HR verification':needsBalance?'Not configured':'No paid balance applies'}/></label>{pilot&&form.leave_type==='casual'&&<label>Duration<select value={form.hours??''} disabled={busy} onChange={e=>setForm(old=>({...old,hours:e.target.value==='2'?2:e.target.value==='4'?4:undefined}))}><option value="">Full day</option><option value="2">Short leave · 2 hours (0.25 day)</option><option value="4">Half day · 4 hours (0.5 day)</option></select></label>}<label>From<DateInput required referenceYear={data.year} min={minDate} max={maxDate} value={form.start_date} disabled={busy} onChange={value=>setForm(old=>({...old,start_date:value}))}/></label>{!partial&&<label>To<DateInput required referenceYear={data.year} min={/^\d{4}-\d{2}-\d{2}$/.test(form.start_date)?form.start_date:minDate} max={maxDate} value={form.end_date} disabled={busy} onChange={value=>setForm(old=>({...old,end_date:value}))}/></label>}{partial&&<label>Short Leave Time<input name="short_leave_time" required maxLength={80} placeholder="e.g. 10:00 – 12:00" disabled={busy}/></label>}
+      <div className="family-fields"><label>Leave type<select value={form.leave_type} disabled={busy} onChange={e=>setForm(old=>({...old,leave_type:e.target.value as ApplicationLeaveType,hours:undefined}))}>{(pilot?[...leaveTypes,'maternity','unpaid','paternity','marriage','hajj','compensatory']:leaveTypes).map(t=><option key={t} value={t}>{titleCase(t)}</option>)}</select></label><label>Available to request<input readOnly value={balance?availableDays(balance)??'Awaiting HR verification':needsBalance?'Not configured':'No paid balance applies'}/></label>{pilot&&form.leave_type==='casual'&&<label>Duration<select value={form.hours??''} disabled={busy} onChange={e=>setForm(old=>({...old,hours:e.target.value==='2'?2:e.target.value==='4'?4:undefined}))}><option value="">Full day</option><option value="2">Short leave · 2 hours (0.25 day)</option><option value="4">Half day · 4 hours (0.5 day)</option></select></label>}<label>From<DateInput required referenceYear={data.year} min={data.is_hr?minDate:undefined} max={data.is_hr?maxDate:undefined} value={form.start_date} disabled={busy} onChange={value=>{const selectedYear=isIsoDate(value)?leaveYear(value):data.year;setForm(old=>({...old,start_date:value,end_date:''}));if(!data.is_hr&&selectedYear!==data.year){setYear(String(selectedYear));void reload(selectedYear,true)}}}/></label>{!partial&&<label>To<DateInput required referenceYear={data.year} min={/^\d{4}-\d{2}-\d{2}$/.test(form.start_date)?form.start_date:minDate} max={data.is_hr?maxDate:undefined} value={form.end_date} disabled={busy} onChange={value=>setForm(old=>({...old,end_date:value}))}/></label>}{partial&&<label>Short Leave Time<input name="short_leave_time" required maxLength={80} placeholder="e.g. 10:00 – 12:00" disabled={busy}/></label>}
       {form.leave_type==='maternity'&&<label>Date of Childbirth<input type="date" name="childbirth" required disabled={busy}/></label>}
       <label>Contact During Leave<input name="contact" type="tel" required maxLength={80} disabled={busy} placeholder="Phone number"/></label>
       <label>Work Handed Over To<input name="handover" maxLength={150} disabled={busy} placeholder="Name of colleague"/></label>
       </div><label>Reason for Leave<textarea required maxLength={2000} rows={3} value={form.reason} disabled={busy} onChange={e=>setForm(old=>({...old,reason:e.target.value}))}/></label><p aria-live="polite">{estimate===null
-      ? form.leave_type==='maternity'?'Select 84 consecutive calendar days.':'Choose dates to preview the leave charge.'
+      ? crossesFiscalYear?'This request crosses 30 June. Submit one request for each financial year.':form.leave_type==='maternity'?'Select 84 consecutive calendar days.':'Choose dates to preview the leave charge.'
       : estimate===0?'No working days fall within these dates.':(form.leave_type==='maternity'||form.leave_type==='unpaid'?'No. of Calendar Days: ':'No. of Working Days: ')+estimate}</p>
      {needsBalance&&balance&&!balance.verified&&<p className="muted">HR must confirm your opening balance before you can submit this leave type.</p>}<fieldset disabled={busy}>
-      <legend>Supporting information</legend>
-      <label>Policy circumstances<select name="policy_case" required defaultValue="">
-       <option value="" disabled>Select the applicable circumstances</option>
-       <option value="ordinary">Standard request</option>
-       <option value="combined">Annual combined with casual or sick leave</option>
-       <option value="notice">Annual leave against notice period</option>
-       <option value="compensatory">Compensatory leave approval</option>
-       <option value="management">Management approval required (extended medical, maternity, marriage, Hajj or Umrah)</option>
-       <option value="exception">Other policy exception requiring CEO approval</option>
-      </select></label>
-      <label>Supporting documents<input type="file" name="supporting_documents" multiple accept=".pdf,.jpg,.jpeg,.png"/></label>
+      <legend>Supporting documents (optional)</legend>
+      <label>Attach relevant documents<input type="file" name="supporting_documents" multiple accept=".pdf,.jpg,.jpeg,.png"/></label>
       <p className="muted">Attach up to three PDFs or images, up to 2 MB each.</p>
-      <label><input type="checkbox" name="medical_certificate"/> Medical certificate</label>
-      <label>Other: specify<input name="other_document" maxLength={200}/></label>
      </fieldset>
      <fieldset disabled={busy}>
       <legend>EMPLOYEE DECLARATION</legend>
@@ -214,7 +206,7 @@ export default function Workspace({initialData,initialSection,focusedRequest,foc
     </div>}<h3>My Leave Requests</h3>{requests(data.requests)}</>}
    </section>
    {(!embedded||embeddedMsgBox)&&<section hidden={section!=='inbox'}><h2>My Msgs</h2><p>All your messages, including leave updates. {unread} unread.</p>{data.inbox.length===0?<div className="panel"><p>Your My Msgs is empty.</p></div>:<div className="request-list">{data.inbox.map(item=><article className={'request-card'+(!item.read_at?' inbox-unread':'')+(focusedMessage===item.id?' request-focus':'')} key={item.id} id={'message-'+item.id} tabIndex={-1}><div className="ess-section-heading"><h3>{item.title}</h3><span className="status">{item.completed_at?'Completed':!item.read_at?'Unread':'Read'}</span></div><p className="request-text">{item.body}</p><p className="muted">{item.created_at.slice(0,10)} · {item.kind.replaceAll('_',' ')}</p><div className="ess-form-actions">{item.request_id&&(!embeddedMsgBox||item.kind==='leave_request')?<a className="recovery-action" href={'/workspace?section='+(item.kind==='leave_request'?'approvals':'leave')+'&year='+(item.request_year??data.year)+'&request='+item.request_id}>Open request</a>:null}{!item.read_at?<button className="secondary" disabled={busy||uncertain} onClick={()=>void run('leave_action','read',{id:item.id},'Marked as read.')}>Mark as read</button>:null}</div></article>)}</div>}<p className="muted">Showing the latest 200 messages.</p></section>}
-   {!embedded&&<><section hidden={section!=='approvals'}><h2>{data.is_hr||data.is_leave_partner?'Leave overview':'Manager approvals'}</h2><p>{data.is_hr?'HR can monitor all requests. Required approvals depend on the policy circumstances.':'Only requests assigned to you through a verified reporting relationship appear here.'}</p>{requests(data.approvals,true)}</section>
+   {!embedded&&<><section hidden={section!=='approvals'}><h2>{data.is_hr||data.is_leave_partner?'Leave overview':'Manager approvals'}</h2><p>{data.is_hr?'HR can monitor requests and review exceptions. Approvals follow the applicable policy and reporting route.':'Only requests assigned to you through a verified reporting relationship appear here.'}</p>{requests(data.approvals,true)}</section>
    {data.is_hr?<section hidden={section!=='settings'}><h2>HR setup</h2>
     <div className="panel"><h3>Leave policy · {fyLabel(data.year)}</h3><p>Default entitlements for the fiscal year, 1 July to 30 June. These defaults and the day-counting rule are locked once the year has requests; individual balances can still be corrected below. Public holidays are managed separately in the next panel.</p><form onSubmit={e=>{e.preventDefault();void run('leave_admin','policy',{year:data.year,annual:Number(policy.annual),sick:Number(policy.sick),casual:Number(policy.casual),weekdays_only:policy.weekdays_only},'Leave policy saved.')}}><div className="family-fields">{leaveTypes.map(t=><label key={t}>{titleCase(t)} entitlement<input type="number" required min={0} step={1} value={policy[t]} disabled={busy} onChange={e=>setPolicy(old=>({...old,[t]:e.target.value}))}/></label>)}<label>Count days<select value={policy.weekdays_only?'weekdays':'calendar'} disabled={busy} onChange={e=>setPolicy(old=>({...old,weekdays_only:e.target.value==='weekdays'}))}><option value="weekdays">Monday–Friday only</option><option value="calendar">All calendar days</option></select></label></div><button disabled={busy||uncertain}>Save policy</button></form></div>
     <div className="panel"><h3>Public holidays · {fyLabel(data.year)}</h3><p>Holidays are excluded from working-day leave. Add or delete dates at any time. Leave from today onwards is re-counted automatically and affected employees are told in their My Msgs. If nothing is saved for a fiscal year, the previous year’s dates carry forward on the same day and month and are marked for review.</p>
