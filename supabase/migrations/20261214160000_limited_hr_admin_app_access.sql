@@ -25,12 +25,16 @@ declare
   updated_definition text;
 begin
   for fn in
-    select p.oid, n.nspname, p.proname, pg_get_function_identity_arguments(p.oid) as args,
-           pg_get_functiondef(p.oid) as definition
-    from pg_proc p
-    join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public', 'hrms_private')
-      and pg_get_functiondef(p.oid) ~* 'role\s*=\s*''hr_admin'''
+    with eligible as materialized (
+      select p.oid
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('public', 'hrms_private')
+        and p.prokind = 'f'
+    )
+    select oid, pg_get_functiondef(oid) as definition
+    from eligible
+    where pg_get_functiondef(oid) ~* 'role\s*=\s*''hr_admin'''
   loop
     updated_definition := regexp_replace(
       fn.definition,
