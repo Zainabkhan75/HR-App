@@ -1,3 +1,4 @@
+import {randomBytes} from 'node:crypto'
 import {provisionEmployeeLogin} from './employee-login-server'
 import {serviceDb} from './bulk-upload-server'
 
@@ -31,15 +32,16 @@ export async function runBulkCredentialJobs(actor:string,hash:string){
    }else{
     if(!account?.is_active)throw Error('An active account is required to reset a password')
     const {data:roles,error:roleError}=await db.from('user_roles').select('role').eq('user_id',account.user_id)
-    if(roleError||roles.some(role=>role.role==='hr_admin'))throw Error('Administrator passwords must be managed through administrator recovery')
+    if(roleError||roles.some(role=>role.role==='hr_admin'||role.role==='hr_admin_limited'))throw Error('Administrator passwords must be managed through administrator recovery')
     const {data:auth,error:authError}=await db.auth.admin.getUserById(account.user_id)
     if(authError||auth.user.email?.toLowerCase()!==account.login_email.toLowerCase())throw Error('Authentication identity mismatch')
     const {error:flagError}=await db.from('employee_accounts').update({must_change_password:true}).eq('employee_id',job.employee_id)
     if(flagError)throw Error('Could not require password change')
     resetAttempted=true
-    const {error:resetError}=await db.auth.admin.updateUserById(account.user_id,{password:'Pakistan1234'})
+    const password=randomBytes(24).toString('base64url')
+    const {error:resetError}=await db.auth.admin.updateUserById(account.user_id,{password})
     if(resetError)throw Error('Password reset could not be confirmed')
-    result={employee_no:employee.employee_no,full_name:employee.full_name,username:account.login_email}
+    result={employee_no:employee.employee_no,full_name:employee.full_name,username:account.login_email,initial_password:password}
    }
    const {error:finish}=await db.rpc('finish_bulk_credential_job',{p_id:job.id,p_actor:actor,p_claim:claim,p_result:result,p_error:null})
    if(finish)throw Error('Credential outcome needs checking before retrying')

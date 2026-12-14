@@ -18,7 +18,7 @@ export default async function PortalPage({searchParams}:{searchParams:Promise<{s
 
  const {data:roles,error:roleError}=await db.from('user_roles').select('role').eq('user_id',user.id)
  if(roleError)return <AccountStatus email={user.email} title="Portal unavailable" message="We could not check your account permissions. Please try again or contact HR."/>
- const isAdmin=roles?.some(r=>r.role==='hr_admin')??false
+ const isAdmin=roles?.some(r=>r.role==='hr_admin'||r.role==='hr_admin_limited')??false
 
  const {data,error}=await db.rpc('my_employee_summary')
  if(error)return <AccountStatus email={user.email} title="Portal unavailable" message="We could not load your employee profile. Please try again or contact HR."/>

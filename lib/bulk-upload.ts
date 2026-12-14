@@ -99,7 +99,7 @@ export async function template(snapshot:Snapshot):Promise<Buffer>{
   'For spouse and children, use the Family sheet. Identify children by Child Number; blanks do not erase existing values.',
   'Keep CNIC, account numbers and other identifiers as text. Editing a profile email does not change the linked sign-in email.',
   'Employment Status uses active/inactive. Deactivation requires Leaving Date and Status Change Reason. Set YES to replace existing values.',
-  'Credentials changes require YES. Confirm email ownership with YES when changing a sign-in email. CREATE makes a login and RESET generates the standard temporary password.',
+  'Credentials changes require YES. Confirm email ownership with YES when changing a sign-in email. CREATE makes a login and RESET generates a unique random temporary password.',
   'Marital Status uses Single/Married. Enter Married to add family members. Existing family records are retained when changing to Single.',
  ])guide.addRow([line])
  guide.getColumn(1).width=115;guide.getRow(1).font={bold:true,size:16,color:{argb:'FF15568E'}}

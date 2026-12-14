@@ -6,7 +6,7 @@ import type {Snapshot} from './bulk-upload'
 export async function uploadContext(){
  const db=await serverSupabase(),{data:{user},error}=await db.auth.getUser()
  if(error||!user)return{status:401 as const}
- const {data:role,error:roleError}=await db.from('user_roles').select('role').eq('user_id',user.id).eq('role','hr_admin').maybeSingle()
+ const {data:role,error:roleError}=await db.from('user_roles').select('role').eq('user_id',user.id).in('role',['hr_admin','hr_admin_limited']).maybeSingle()
  if(roleError||!role)return{status:403 as const}
  return{status:200 as const,db,user}
 }

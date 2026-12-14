@@ -12,7 +12,7 @@ type Position={id:number;position_code:string|null;title:string;location:string|
 type Assignment={position_id:number|null;employee_no:string;full_name:string}
 const positionLabel=(position:Position)=>[position.position_code??position.id,position.title].join(' · ')
 
-export default function Organisation(){
+export default function Organisation({canEdit=true}:{canEdit?:boolean}){
  const departmentSort=useTableSort('departmentId')
  const [positions,setPositions]=useState<Position[]>([])
  const [archivedPositions,setArchivedPositions]=useState<Position[]>([])
@@ -235,6 +235,8 @@ export default function Organisation(){
    })}
    {assignments.some(a=>a.position_id===null)&&<details><summary>Employees without a position</summary>{assignments.filter(a=>a.position_id===null).map(a=><div key={a.employee_no}>{a.employee_no} · {a.full_name}</div>)}</details>}
   </details>
+  {!canEdit&&<p className="notice" role="status">Read-only access: you can review the organisation chart, but cannot change positions, reporting lines, departments, sub-departments or designations.</p>}
+  {canEdit&&<>
   <section className="panel"><h2>Add New Position</h2>
    <form className="bar" onSubmit={event=>{event.preventDefault();void addPosition()}}>
     <label>Sub-department<SearchableSelect required value={positionDepartment} disabled={busy} onChange={event=>setPositionDepartment(event.target.value)}>
@@ -306,5 +308,6 @@ export default function Organisation(){
    <div className="tablewrap"><table><thead><tr><th>Designation ID</th><th>Designation</th><th>Active Employees</th><th>Actions</th></tr></thead><tbody>{[...designationCategories].sort((a,b)=>a.id-b.id).map(role=><tr key={role.id}><td>{role.id}</td><td>{role.title}</td><td>{counts.get(role.id)??0}</td><td><button className="link" disabled={busy} onClick={()=>{setEditing({kind:'designation',id:role.id,previous:role.title});setDraft(role.title)}}>Rename</button></td></tr>)}</tbody></table></div>
   </details>
   {editing&&<div className="overlay"><section className="dialog" role="dialog" aria-modal="true" aria-label="Rename shared record"><h2>Rename {editing.kind==='org'?'Department':editing.kind==='sub'?'Sub-department':'Designation'}</h2><p>Save to update this name in the organisation register.</p><label>Name<input autoFocus value={draft} disabled={busy} onChange={event=>setDraft(event.target.value)}/></label><div className="bar"><button disabled={busy||!draft.trim()} onClick={()=>void saveChange()}>{busy?'Saving…':'Save Name'}</button><button className="secondary" disabled={busy} onClick={()=>setEditing(null)}>Cancel</button></div></section></div>}
+  </>}
  </main>
 }

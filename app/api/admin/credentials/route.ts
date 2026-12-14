@@ -1,5 +1,6 @@
 import {NextResponse} from 'next/server'
 import {createClient} from '@supabase/supabase-js'
+import {randomBytes} from 'node:crypto'
 import {serverSupabase} from '../../../../lib/server'
 import {sameOriginRequest} from '../../../../lib/signin-server'
 import {emailRecipients} from '../../../../lib/employee-emails'
@@ -14,7 +15,7 @@ async function context(){
  const db=await serverSupabase()
  const {data:{user},error}=await db.auth.getUser()
  if(error||!user)return{status:401 as const}
- const {data:role,error:roleError}=await db.from('user_roles').select('role').eq('user_id',user.id).eq('role','hr_admin').maybeSingle()
+ const {data:role,error:roleError}=await db.from('user_roles').select('role').eq('user_id',user.id).in('role',['hr_admin','hr_admin_limited']).maybeSingle()
  if(roleError||!role)return{status:403 as const}
  return{status:200 as const,db,user}
 }
@@ -23,7 +24,7 @@ async function readRegister(db:Awaited<ReturnType<typeof serverSupabase>>){
  const [employees,accounts,details]=await Promise.all([db.from('employees').select('id,employee_no,full_name,designation,employment_state').order('employee_no'),db.from('employee_accounts').select('employee_id,user_id,login_email,is_active'),db.from('employee_details').select('employee_id,work_email:profile->>email,personal_email:profile->>personal_email').limit(2000)])
  if(employees.error||accounts.error||details.error)throw Error('Register unavailable')
  const links=new Map((accounts.data as Account[]).map(a=>[a.employee_id,a]))
- const {data:admins,error:adminError}=await serviceDb().from('user_roles').select('user_id').eq('role','hr_admin')
+ const {data:admins,error:adminError}=await serviceDb().from('user_roles').select('user_id').in('role',['hr_admin','hr_admin_limited'])
  if(adminError)throw adminError
  const adminIds=new Set(admins.map(row=>row.user_id))
  const roster=employees.data as Employee[]
@@ -66,14 +67,14 @@ export async function POST(request:Request){
  const userIds=accounts.map(a=>a.user_id)
  const {data:roles,error:roleError}=await admin.from('user_roles').select('user_id,role').in('user_id',userIds)
  if(roleError||!roles)return response({error:'Role check unavailable'},503)
- if(roles.some(r=>r.role==='hr_admin'))return response({error:'Administrator credentials cannot be generated here'},403)
+ if(roles.some(r=>r.role==='hr_admin'||r.role==='hr_admin_limited'))return response({error:'Administrator credentials cannot be generated here'},403)
  const results:{employeeId:string;name:string;username:string;password:string}[]=[]
  const auditWarnings:string[]=[]
  for(const id of ids as string[]){
   const employee=employeeByNo.get(id)!,account=accountByEmployee.get(employee.id)!
   const {data:auth,error:authError}=await admin.auth.admin.getUserById(account.user_id)
   if(authError||!auth.user||auth.user.email?.toLowerCase()!==account.login_email.toLowerCase())return response({error:'Authentication identity mismatch. No further passwords were generated.',results},409)
-  const password = 'Pakistan1234';
+  const password = randomBytes(24).toString('base64url')
   const {error:flagError}=await admin.from('employee_accounts').update({must_change_password:true}).eq('employee_id',employee.id).eq('user_id',account.user_id).eq('is_active',true).select('employee_id').single()
   if(flagError)return response({error:'Could not require password change. No further passwords were generated.',results},503)
   const {error:passwordError}=await admin.auth.admin.updateUserById(account.user_id,{password})
