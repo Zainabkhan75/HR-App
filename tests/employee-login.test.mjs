@@ -13,10 +13,11 @@ function mock(options={}){
  from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:options.linked?{employee_id:'employee'}:null,error:options.checkError?{message:'unknown'}:null})})})})}
  return{db,calls}
 }
-test('eligible login uses agreed credentials and forces first-login password change',async()=>{
+test('eligible login uses a unique temporary password and forces first-login password change',async()=>{
  const {db,calls}=mock();const r=await provisionEmployeeLogin(db,'employee','admin')
- assert.equal(r.username,'test@example.com');assert.equal(r.initial_password,'Test1234');assert.equal(r.must_change_password,true);assert.equal(r.email_sent,false)
- assert.ok(calls.includes('commit_employee_provision'));assert.ok(calls.includes('finish_employee_login'));assert.equal(calls.find(x=>Array.isArray(x)&&x[0]==='create')[1].app_metadata.employee_provision_job,'job')
+ const created=calls.find(x=>Array.isArray(x)&&x[0]==='create')[1]
+ assert.equal(r.username,'test@example.com');assert.equal(r.initial_password,created.password);assert.notEqual(r.initial_password,'Test1234');assert.equal(r.must_change_password,true);assert.equal(r.email_sent,false)
+ assert.ok(calls.includes('commit_employee_provision'));assert.ok(calls.includes('finish_employee_login'));assert.equal(created.app_metadata.employee_provision_job,'job')
 })
 test('missing data or existing login stops before Auth creation',async()=>{
  const {db,calls}=mock({prepareError:'Employee already has a login'});await assert.rejects(()=>provisionEmployeeLogin(db,'employee','admin'),/already has/)
