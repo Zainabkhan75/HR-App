@@ -43,7 +43,7 @@ begin
  r:=jsonb_build_object('employee_id',e.id,'employee_no',e.employee_no,'login_email',selected,'expected_updated_at',e.updated_at,'expected_profile_updated_at',d.updated_at,'actor_id',p_actor);
  insert into hrms_private.employee_import_jobs(source_file,token_hash,expires_at,status,rows)
  values('Admin portal employee login creation','',now()+interval '10 minutes','running',jsonb_build_array(r)) returning id into job;
- return jsonb_build_object('job',job,'employee_id',e.id,'employee_no',e.employee_no,'full_name',e.full_name,'username',selected,'initial_password','Pakistan1234');
+ return jsonb_build_object('job',job,'employee_id',e.id,'employee_no',e.employee_no,'full_name',e.full_name,'username',selected);
 end $f$;
 
 create function public.confirm_employee_login_email(p_employee uuid,p_actor uuid,p_confirmed text) returns text
