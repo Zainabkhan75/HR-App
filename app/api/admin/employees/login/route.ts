@@ -27,7 +27,7 @@ export async function POST(request:Request){
    const delivery=await sendEmailBatch({
     id:'welcome/'+crypto.randomUUID(),
     subject:'Welcome to Bandana | Your HR App login',
-    body:`Dear {{name}},\n\nWelcome to Bandana. Your HR App login is ready.\n\nEmployee ID: {{employee_id}}\nSign-in email: ${result.username}\n\nTo set your password, open ${setupUrl} and enter your sign-in email. Follow the link sent to your inbox. Once signed in, please complete your employee profile.\n\nRegards,\nHR Team\nBandana`,
+    body:`Dear {{name}},\n\nWelcome to Bandana. Your HR App login is ready.\n\nEmployee ID: {{employee_id}}\nSign-in email: ${result.username}\n\nTo set your password, open ${setupUrl} and enter your sign-in email. Enter the verification code sent to your inbox and choose your password. Once signed in, please complete your employee profile.\n\nRegards,\nHR Team\nBandana`,
     reply_to:ctx.user.email!,
     recipients:[{id:input.employee_id,employee_no:String(result.employee_no),name:result.full_name,email:result.username,department:'',source:'Sign-in email',reason:''}]
    },process.env.RESEND_API_KEY??'')
