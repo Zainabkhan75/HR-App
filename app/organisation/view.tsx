@@ -240,7 +240,7 @@ export default function Organisation({canEdit=true}:{canEdit?:boolean}){
   <section className="panel"><h2>Add New Position</h2>
    <form className="bar" onSubmit={event=>{event.preventDefault();void addPosition()}}>
     <label>Sub-department<SearchableSelect required value={positionDepartment} disabled={busy} onChange={event=>setPositionDepartment(event.target.value)}>
-     <option value="">Select sub-department</option>{subDepartments.map(sub=><option key={sub.id} value={sub.id}>{sub.name} · {organisationDepartments.find(org=>org.id===sub.parent_department_id)?.name??'No Department'}</option>)}</SearchableSelect></label>
+     <option value="">Select sub-department</option>{subDepartments.map(sub=><option key={sub.id} value={sub.id}>{sub.id} · {sub.name} · {organisationDepartments.find(org=>org.id===sub.parent_department_id)?.name??'No Department'}</option>)}</SearchableSelect></label>
     <label>Designation<SearchableSelect required value={positionDesignation} disabled={busy} onChange={event=>{const designation=designations.find(item=>String(item.id)===event.target.value);setPositionDesignation(event.target.value);if(designation&&!positionTitle.trim())setPositionTitle(designation.title)}}>
      <option value="">Select designation</option>{designationCategories.map(role=><option key={role.id} value={role.id}>{role.title}</option>)}</SearchableSelect></label>
     <label>Position Title<input required value={positionTitle} disabled={busy} onChange={event=>setPositionTitle(event.target.value)}/></label>
