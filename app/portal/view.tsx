@@ -12,7 +12,8 @@ import type {EmployeeOrganisation,EmployeeProfile,Values} from '../../lib/ess-pr
 import {formatMoneyField} from '../../lib/money'
 
 type Team={position_code:string|null;designation_id:number|null;designation_title:string|null;parent_id:number;depth:number;position_id:number;position_title:string|null;employee_no:string|null;full_name:string|null}
-const tabs=[['profile','My profile'],['contact','Contact details'],['family','Family & dependants'],['payroll','My Payslip']] as const
+import DocumentsLibrary from '../documents/library'
+const tabs=[['profile','My profile'],['contact','Contact details'],['family','Family & dependants'],['payroll','My Payslip'],['documents','Documents Library']] as const
 type Tab=typeof tabs[number][0]|'leave'|'msgbox'|'team'
 const display=(value:string|null|undefined)=>value?.trim()||'Not recorded'
 
@@ -135,6 +136,7 @@ export default function Portal({initialProfile,organisation,organisationUnavaila
   {notice?<p role="status" className="notice">{notice}</p>:null}
   {conflict?<div className="panel"><p>Reloading will clear your unsaved contact changes.</p><button type="button" disabled={busy} onClick={()=>void reloadProfile()}>Reload latest profile</button></div>:null}
 
+  {tab==='documents'&&<DocumentsLibrary/>}
   <ProfileEditor active={tab==='profile'} initialProfile={profile} organisation={organisation} organisationUnavailable={organisationUnavailable} onDirtyChange={setProfileDirty} onBusyChange={setProfileBusy} onSaved={updated=>{setProfile(updated);if(!dirty){setDraft(contactDraft(updated.contacts));setContactVersion(updated.profile_updated_at)}}}/>
   <FamilyEditor active={tab==='family'} onDirtyChange={setFamilyDirty} onBusyChange={setFamilyBusy}/>
   {tab==='contact'?<section className="panel"><h2>My contact details</h2><p>You can update these details directly. Changes are saved to your HR record.</p>

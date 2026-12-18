@@ -258,6 +258,7 @@ export default function Directory({email,canEditOrgChart=true}:{email:string;can
   <nav className="head-actions directory-nav" aria-label="Admin navigation">
    <a href="/workspace?section=settings">Leave</a>
    <a href="/emails">Send Msg</a>
+   <a href="/documents">Documents Library</a>
    <a href="/workspace?section=inbox">My Msgs</a>
    <a href="/reports">Reports</a>
    <a href="/activity">Activity</a>
