@@ -115,7 +115,7 @@ test('status and credential settings require explicit reviewed values',()=>{
  assert.throws(()=>plan({login_email:'new@example.com'}),/Confirm ownership/)
  assert.equal(plan({login_email:'new@example.com',email_verified:'YES'}).control.login_email,'new@example.com')
  assert.throws(()=>plan({account_active:'maybe'}),/YES or NO/)
- assert.throws(()=>plan({marital_status:'Other'}),/Single or Married/)
+ assert.throws(()=>plan({marital_status:'Other'}),/Single, Married, Divorced or Widowed/)
  assert.equal(plan({credential_action:'RESET'}).control.credential_action,'RESET')
  const unchanged=plan({employment_state:'active',login_email:'old@example.com',account_active:'YES',must_change_password:'NO'})
  assert.equal(unchanged.fill+unchanged.overwrite,0)

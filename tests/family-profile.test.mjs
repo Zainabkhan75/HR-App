@@ -34,3 +34,17 @@ test('profile editor only submits the approved field allowlist',()=>{
  const draft={...profile.profileDraft(initial),full_name:'Updated',employee_no:'changed',gross_salary_month_pkr:'1',role:'hr_admin'}
  assert.deepEqual(profile.profilePatch(initial,draft),{full_name:'Updated'})
 })
+
+for(const status of ['Single','Married','Divorced','Widowed']){
+ test(status+' supports child changes and respects spouse access',()=>{
+  const base={spouse:{full_name:'Stored'},children:[]}
+  const draft={spouse:{full_name:'Edited'},children:[person(7)]}
+  assert.ok(family.maritalStatuses.includes(status))
+  assert.equal(family.canEditSpouse(status),status!=='Single')
+  const result=family.familyPayload(status,base,draft)
+  assert.deepEqual(result.children,draft.children)
+  assert.equal(result.spouse,status==='Single'?base.spouse:draft.spouse)
+  assert.notEqual(family.familySnapshot(result),family.familySnapshot(base))
+  assert.deepEqual(family.familyPayload(status,result,{spouse:null,children:[]}).children,[])
+ })
+}

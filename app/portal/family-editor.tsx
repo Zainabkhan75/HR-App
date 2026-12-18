@@ -2,7 +2,7 @@
 import {useEffect,useState} from 'react'
 import type {FormEvent} from 'react'
 import {browserDb} from '../../lib/supabase'
-import {memberDraft,memberValue,memberError,familySnapshot} from '../../lib/family-profile'
+import {memberDraft,memberValue,memberError,familySnapshot,maritalStatuses,canEditSpouse,familyPayload} from '../../lib/family-profile'
 import type {FamilyDetails,MemberDraft} from '../../lib/family-profile'
 import DateInput from '../date-input'
 
@@ -23,7 +23,9 @@ export default function FamilyEditor({active,employeeId,onDirtyChange,onBusyChan
  const [maritalStatus,setMaritalStatus]=useState('')
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[conflict,setConflict]=useState(false)
  const draft={spouse:spouse?memberValue(spouse):null,children:children.map(memberValue)}
- const dirty=!!base&&(maritalStatus!==(base.marital_status??'')||(maritalStatus==='Married'&&familySnapshot(draft)!==familySnapshot(base)))
+ const showSpouse=canEditSpouse(maritalStatus)
+ const payload=base?familyPayload(maritalStatus,base,draft):draft
+ const dirty=!!base&&(maritalStatus!==(base.marital_status??'')||(familySnapshot(payload)!==familySnapshot(base)))
  function populate(value:FamilyDetails){
   setBase(value);setMaritalStatus(value.marital_status??'');setSpouse(value.spouse?memberDraft(value.spouse):null);setChildren(value.children.map(memberDraft));setConflict(false)
  }
@@ -47,8 +49,8 @@ export default function FamilyEditor({active,employeeId,onDirtyChange,onBusyChan
   event.preventDefault()
   if(!base||busy||conflict||!dirty)return
   setError('');setNotice('')
-  if(!['Single','Married'].includes(maritalStatus)){setError('Choose a marital status.');return}
-  for(const person of maritalStatus==='Married'?[...(spouse?[spouse]:[]),...children]:[]){
+  if(!maritalStatuses.some(status=>status===maritalStatus)){setError('Choose a marital status.');return}
+  for(const person of [...(showSpouse&&spouse?[spouse]:[]),...children]){
    const validation=memberError(person,person===spouse)
    if(validation){setError(validation);return}
   }
@@ -57,13 +59,13 @@ export default function FamilyEditor({active,employeeId,onDirtyChange,onBusyChan
    const db=browserDb()
    const {data,error:saveError}=await db.rpc('save_family_with_marital_status',{
     p_employee_id:employeeId??null,p_marital_status:maritalStatus,
-    p_spouse:maritalStatus==='Married'?draft.spouse:base.spouse,
-    p_children:maritalStatus==='Married'?draft.children:base.children,
+    p_spouse:payload.spouse,
+    p_children:payload.children,
     p_expected_updated_at:base.updated_at,
    })
    if(saveError||!data){
     setConflict(saveError?.code==='40001'||!data)
-    setError(saveError?.code==='40001'?'Family details changed elsewhere. Reload before saving.':saveError?.code==='22023'?'Check each dependant’s name, date of birth, age and CNIC. CNIC is required for every spouse and children aged 18 or older.':'Could not confirm the save. Reload before trying again.')
+    setError(saveError?.code==='40001'?'Family details changed elsewhere. Reload before saving.':saveError?.code==='22023'?'Check each dependant's name, date of birth, age and CNIC. CNIC is required for every spouse and children aged 18 or older.':'Could not confirm the save. Reload before trying again.')
     return
    }
    populate((data as FamilyDetails|null)??{spouse:null,children:[],updated_at:null});setNotice('Employee details saved.')
@@ -78,17 +80,16 @@ export default function FamilyEditor({active,employeeId,onDirtyChange,onBusyChan
   {!base&&!loading?<button type="button" onClick={()=>void load()}>Try loading again</button>:null}
   {conflict?<div><p>Reloading clears unsaved family changes.</p><button type="button" disabled={busy||loading} onClick={()=>void load()}>Reload family details</button></div>:null}
   {base?<form onSubmit={save}>
-   <label>Marital status<select required value={maritalStatus} disabled={busy||loading} onChange={event=>setMaritalStatus(event.target.value)}><option value="">Select marital status</option><option>Single</option><option>Married</option></select></label>
-   {maritalStatus==='Married'&&<>
-   <p>Details for health insurance. You may record one spouse and add children individually.</p>
-   <p className="muted">CNIC is required for every spouse and children aged 18 or older. It is optional for children under 18.</p>
+   <label>Marital status<select required value={maritalStatus} disabled={busy||loading} onChange={event=>setMaritalStatus(event.target.value)}><option value="">Select marital status</option>{maritalStatuses.map(status=><option key={status}>{status}</option>)}</select></label>
+   <p className="muted">CNIC is required for children aged 18 or older.{showSpouse?" Spouse CNIC is also required.":""}</p>
+   {showSpouse&&<>
    <h3>Spouse</h3>
    {spouse?<fieldset className="family-person"><legend>Spouse</legend><PersonFields isSpouse person={spouse} disabled={busy||loading} onChange={setSpouse}/><button type="button" className="secondary" disabled={busy||loading} onClick={()=>setSpouse(null)}>Remove spouse</button></fieldset>:<><p>No spouse recorded.</p><button type="button" className="secondary" disabled={busy||loading} onClick={()=>setSpouse(memberDraft())}>Add spouse</button></>}
+   </>}
    <h3>Children</h3>
    {children.length===0?<p>No children recorded.</p>:null}
    {children.map((child,index)=><fieldset className="family-person" key={child.key}><legend>Child {index+1}</legend><PersonFields person={child} disabled={busy||loading} onChange={updated=>setChildren(old=>old.map(row=>row.key===child.key?updated:row))}/><button type="button" className="secondary" disabled={busy||loading} onClick={()=>setChildren(old=>old.filter(row=>row.key!==child.key))}>Remove child {index+1}</button></fieldset>)}
    <button type="button" className="secondary" disabled={busy||loading} onClick={()=>setChildren(old=>[...old,memberDraft()])}>Add child</button>
-   </>}
    <div className="ess-form-actions"><button type="submit" style={{cursor:busy||loading?'wait':(!dirty||conflict)?'default':undefined}} disabled={busy||loading||!dirty||conflict}>{busy?'Saving...':'Save employee details'}</button><button type="button" className="secondary" style={{cursor:busy||loading?'wait':!dirty?'default':undefined}} disabled={busy||loading||!dirty} onClick={()=>{populate(base);setError('');setNotice('Unsaved family changes cleared.')}}>Cancel changes</button></div>
   </form>:null}
  </section>

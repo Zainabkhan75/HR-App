@@ -100,7 +100,7 @@ export async function template(snapshot:Snapshot):Promise<Buffer>{
   'Keep CNIC, account numbers and other identifiers as text. Editing a profile email does not change the linked sign-in email.',
   'Employment Status uses active/inactive. Deactivation requires Leaving Date and Status Change Reason. Set YES to replace existing values.',
   'Credentials changes require YES. Confirm email ownership with YES when changing a sign-in email. CREATE makes a login and RESET generates a unique random temporary password.',
-  'Marital Status uses Single/Married. Enter Married to add family members. Existing family records are retained when changing to Single.',
+  'Marital Status uses Single/Married/Divorced/Widowed. Children are independent of status. Existing family records are retained when changing to Single.',
  ])guide.addRow([line])
  guide.getColumn(1).width=115;guide.getRow(1).font={bold:true,size:16,color:{argb:'FF15568E'}}
  const assignments=new Map(snapshot.assignments?.map(p=>[p.id,p]))
@@ -166,7 +166,7 @@ export async function template(snapshot:Snapshot):Promise<Buffer>{
  dictionary.views=[{state:'frozen',ySplit:1}]
  for(const [index,field] of fields.entries()){
   const values=field.key==='gender'?['Male','Female']:field.bucket==='control'?({
-   employment_state:['active','inactive'],marital_status:['Single','Married'],email_verified:['YES','NO'],
+   employment_state:['active','inactive'],marital_status:['Single','Married','Divorced','Widowed'],email_verified:['YES','NO'],
    account_active:['YES','NO'],must_change_password:['YES','NO'],credential_action:['CREATE','RESET'],
   } as Record<string,string[]>)[field.key]:undefined
   if(values)for(let row=3;row<=1000;row++)sheet.getCell(row,index+5).dataValidation={type:'list',allowBlank:true,formulae:['"'+values.join(',')+'"']}
@@ -256,7 +256,7 @@ export function planUpload(rows:UploadRow[],snapshot:Snapshot,fields:Field[]):Pl
    if(controlBefore[key]===after)continue
    if(['account_active','must_change_password'].includes(key)&&!['YES','NO'].includes(after))throw Error('Credential flags must be YES or NO')
    if(key==='employment_state'&&!['active','inactive'].includes(after))throw Error('Employment Status must be active or inactive')
-   if(key==='marital_status'&&!['Single','Married'].includes(after))throw Error('Marital Status must be Single or Married')
+   if(key==='marital_status'&&!['Single','Married','Divorced','Widowed'].includes(after))throw Error('Marital Status must be Single, Married, Divorced or Widowed')
    if(key==='credential_action'&&!['CREATE','RESET'].includes(after))throw Error('Credential action must be CREATE or RESET')
    const allowed=isNew||row.replace||!controlBefore[key]
    if(allowed){planned.control[key]=after;planned.overwrite++}else planned.skipped++
@@ -273,7 +273,6 @@ export function planUpload(rows:UploadRow[],snapshot:Snapshot,fields:Field[]):Pl
    }
   }
   if(planned.control.employment_state==='inactive'&&(!/^\d{4}-\d{2}-\d{2}$/.test(row.control?.leaving_date??'')||(row.control?.status_reason??'').trim().length<5))throw Error('Deactivation requires Leaving Date and a reason of at least five characters')
-  if(row.family.length&&(planned.control.marital_status??family?.marital_status)!=='Married'&&('marital_status' in (row.control??{})))throw Error('Select Married before adding family members')
   for(const bucket of ['core','profile','payroll'] as const)for(const [key,after]of Object.entries(row[bucket])){const before=cellText(bucket==='core'?employee[key as keyof EmployeeRow]:bucket==='profile'?(key==='gender'?(detail.profile?.gender||'Male'):(detail.profile??{})[key]):(detail.payroll_sep_2026??{})[key]);if(before===after){planned.unchanged++;continue}
    const action: 'fill'|'replace'|'skip'=before?'replace':'fill';const allowed=action==='fill'||row.replace
    if(allowed){planned[bucket][key]=after;if(action==='fill')planned.fill++;else planned.overwrite++}else planned.skipped++
@@ -293,6 +292,7 @@ export function planUpload(rows:UploadRow[],snapshot:Snapshot,fields:Field[]):Pl
     if(!proposed.full_name?.trim()||!Number.isInteger(age)||age<0)throw Error(`Family member for ${row.employeeNo} needs a name and whole-number age`)
     if((member.type==='Spouse'||age>=18)&&!cnic)throw Error(`CNIC is required for spouse and adult children of ${row.employeeNo}`)
     if(cnic&&!/^\d{13}$/.test(cnic))throw Error(`Family CNIC for ${row.employeeNo} must be 13 digits`)
+    if(member.type==='Spouse'&&(planned.control.marital_status??family?.marital_status)==='Single')throw Error('Spouse edits are unavailable for Single employees')
     planned.family.push({...member,values:member.values})
     if(member.type==='Child'&&!existing)children.push({full_name:proposed.full_name,age,pre_existing_conditions:proposed.pre_existing_conditions??'',cnic})
    }
