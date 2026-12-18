@@ -65,7 +65,7 @@ export default function FamilyEditor({active,employeeId,onDirtyChange,onBusyChan
    })
    if(saveError||!data){
     setConflict(saveError?.code==='40001'||!data)
-    setError(saveError?.code==='40001'?'Family details changed elsewhere. Reload before saving.':saveError?.code==='22023'?'Check each dependant's name, date of birth, age and CNIC. CNIC is required for every spouse and children aged 18 or older.':'Could not confirm the save. Reload before trying again.')
+    setError(saveError?.code==='40001'?'Family details changed elsewhere. Reload before saving.':saveError?.code==='22023'?'Check each dependant’s name, date of birth, age and CNIC. CNIC is required for every spouse and children aged 18 or older.':'Could not confirm the save. Reload before trying again.')
     return
    }
    populate((data as FamilyDetails|null)??{spouse:null,children:[],updated_at:null});setNotice('Employee details saved.')
