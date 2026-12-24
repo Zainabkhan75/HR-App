@@ -31,8 +31,8 @@ export default function MonthlyPayrollUpload(){
  }
  return <section className="panel">
   <h2>Monthly payroll</h2>
-  <p>Choose a month from October 2026 onward and select the approved workbook. The preview combines the Payroll tab with the decisions in that month’s Review tab.</p>
-  <label>Payroll month<input type="month" min="2026-10" value={month} disabled={busy} onChange={event=>{setMonth(event.target.value);setPreview(null)}}/></label>
+  <p>Choose a payroll month and select the approved workbook. The preview combines the Payroll tab with the decisions in that month’s Review tab.</p>
+  <label>Payroll month<input type="month" value={month} disabled={busy} onChange={event=>{setMonth(event.target.value);setPreview(null)}}/></label>
   <label>Approved payroll workbook<input type="file" accept=".xlsx" disabled={busy} onChange={event=>{setFile(event.target.files?.[0]??null);setPreview(null)}}/></label>
   <button type="button" disabled={!month||!file||busy} onClick={()=>void send('preview')}>Preview payroll</button>
   {error&&<p className="error" role="alert">{error}</p>}

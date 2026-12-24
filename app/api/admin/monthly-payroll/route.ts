@@ -12,7 +12,7 @@ export async function POST(request:Request){
  try{
   const form=await request.formData()
   const file=form.get('file'),month=String(form.get('month')),action=form.get('action')
-  if(!(file instanceof File)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||month<'2026-10'||(action!=='preview'&&action!=='publish'))return json({error:'Choose a payroll month and an Excel file.'},400)
+  if(!(file instanceof File)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||(action!=='preview'&&action!=='publish'))return json({error:'Choose a payroll month and an Excel file.'},400)
   if(file.size>4_000_000)return json({error:'File exceeds 4 MB'},413)
   const bytes=Buffer.from(await file.arrayBuffer())
   const {rows,changes,approvedNew,aliases}=await readPayrollCycle(bytes,month)

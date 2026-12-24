@@ -12,12 +12,14 @@ function load(path, imports = {}) {
 }
 
 const config = load('../app/employees/field-config.ts')
-const reports = load('../lib/admin-reports.ts',{'../app/employees/field-config':config})
+const periods = load('../lib/payroll-periods.ts')
+const reports = load('../lib/admin-reports.ts',{'../app/employees/field-config':config,'./payroll-periods':periods})
 const input = {
  employees:[{id:'e',employee_no:'100006',full_name:'Test Person',designation:'Advisor',department:'Retail Operations'}],
  details:[{employee_id:'e',profile:{gross_salary_month_pkr:'90000',bank_account_number:'000123',date_of_joining:'2026-09-01'},payroll_aug_2026:{payroll_fixed_salary_aug_2026_pkr:'80000'},payroll_sep_2026:{payable_salary_rs:'70000',wht_tax_deductions_rs:0,full_name:'Old name'}}],
  accounts:[{employee_id:'e',username:'person@example.com',is_active:true,must_change_password:true,user_id:'private-id'}],
  families:[{employee_id:'e',children:[{full_name:'Child Example',date_of_birth:'2019-08-09'}]}],
+ monthly:[{employee_id:'e',payroll_month:'2026-09-01',fields:{payable_salary_rs:'70000',wht_tax_deductions_rs:0}}],
 }
 
 test('reports use September pay and current profile identity, omit retired salary',()=>{
@@ -35,8 +37,8 @@ test('reports use September pay and current profile identity, omit retired salar
  assert.equal(Object.values(full.rows[0]).includes('private-id'),false)
  assert.equal(new Set(full.columns).size,full.columns.length)
 })
-test('employees without September payroll retain blank payroll fields',()=>{
- const {payroll}=reports.buildReports({...input,details:[{employee_id:'e',payroll_aug_2026:{payable_salary_rs:'80000'}}]})
+test('employees without a record in a published month retain blank payroll fields',()=>{
+ const {payroll}=reports.buildReports({...input,monthly:[{employee_id:'other',payroll_month:'2026-09-01',fields:{payable_salary_rs:'80000'}}]})
  assert.equal(payroll.rows[0]['Payslip status'],'No payslip recorded')
  assert.equal(payroll.rows[0]['Payable Salary (Rs.)'],'')
 })
@@ -49,10 +51,17 @@ test('CSV quotes fields and neutralises formula inputs',()=>{
 })
 
 test('current gross and monthly payslip amounts remain distinct',()=>{
- const {payroll}=reports.buildReports({...input,monthly:[{employee_id:'e',payroll_month:'2026-11-01',fields:{salary_earned_rs:0,agreed_gross_salary_rs:'87000'}}]})
+ const {payroll}=reports.buildReports({...input,monthly:[...input.monthly,{employee_id:'e',payroll_month:'2026-12-01',fields:{salary_earned_rs:0,agreed_gross_salary_rs:'87000'}},{employee_id:'other',payroll_month:'2026-11-01',fields:{}}]})
  assert.equal(payroll.rows.length,3)
+ assert.equal(payroll.rows[0]['Payroll Period'],'December 2026')
  assert.equal(payroll.rows[1]['Payslip status'],'No payslip recorded')
- assert.equal(payroll.rows[2]['Salary Earned as per Payroll'],'0')
- assert.equal(payroll.rows[2]['Gross/ Fixed Salary (Rs.)'],'87000')
- assert.equal(payroll.rows[2]['Current monthly gross salary (PKR)'],'90000')
+ assert.equal(payroll.rows[0]['Salary Earned as per Payroll'],'0')
+ assert.equal(payroll.rows[0]['Gross/ Fixed Salary (Rs.)'],'87000')
+ assert.equal(payroll.rows[0]['Current monthly gross salary (PKR)'],'90000')
+})
+
+test('periods are validated, deduplicated and sorted newest first',()=>{
+ assert.deepEqual(periods.sortedPayrollMonths(['2027-01-01','2026-11-01','2027-01-01','2026-13-01','2026-12-02']),['2027-01-01','2026-11-01'])
+ assert.equal(periods.payrollMonthLabel('2027-01-01'),'January 2027')
+ assert.equal(periods.validPayrollMonth('2026-00-01'),false)
 })
