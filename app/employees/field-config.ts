@@ -1,4 +1,3 @@
-export const payrollPeriodLabel = 'September 2026'
 
 export const payrollFields = [
  'Employee ID#', 'Full Name', 'New Card #', 'Date of Joining', 'Designation', 'No. Days',
