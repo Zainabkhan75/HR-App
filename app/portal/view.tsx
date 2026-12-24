@@ -147,7 +147,7 @@ export default function Portal({initialProfile,organisation,organisationUnavaila
    </form>
   </section>:null}
 
-  {tab==='payroll'?<><Payslip legacy={profile.payroll_sep_2026??{}} identity={{
+  {tab==='payroll'?<><Payslip agreedGross={profile.rewards.gross_salary_month_pkr??null} identity={{
    employee_id:employee.employee_no,full_name:employee.full_name,
    designation:employee.designation,date_of_joining:profile.employment.date_of_joining,
   }}/><section className="panel"><FieldList fields={[[ 'medical_hospitalisation_limit_person_year_pkr', 'Medical Hospitalisation Limit / Person / Year (PKR)' ]]} values={profile.rewards}/></section></>:null}
