@@ -1,6 +1,7 @@
 import {serverSupabase} from './server'
 import {buildOrganisationReport} from './organisation-report'
 import {buildReports} from './admin-reports'
+import {serviceDb} from './bulk-upload-server'
 import type {ReportSources} from './admin-reports'
 export async function adminReports(){
  const db=await serverSupabase(),{data:{user}}=await db.auth.getUser()
@@ -10,10 +11,11 @@ export async function adminReports(){
  const read=async(table:string,key:string,columns:string)=>{const rows:Record<string,unknown>[]=[];for(let from=0;;from+=1000){const {data,error}=await db.from(table).select(columns).order(key).range(from,from+999);if(error)throw Error('Report data unavailable');for(const item of data??[]){if(item&&typeof item==='object'&&!Array.isArray(item))rows.push(item as unknown as Record<string,unknown>)}if(!data||data.length<1000)return rows}}
  const readReporting=async()=>{const rows:Record<string,unknown>[]=[];for(let from=0;;from+=1000){const {data,error}=await db.rpc('hr_reporting_directory').order('employee_id').range(from,from+999);if(error)throw Error('Reporting data unavailable');rows.push(...data);if(data.length<1000)return rows}}
  const readMonthly=async()=>{
+  const admin=serviceDb()
   const rows:Record<string,unknown>[]=[]
   for(let from=0;;from+=1000){
-   const {data,error}=await db.from('monthly_payroll').select('employee_id,payroll_month,fields')
-    .in('payroll_month',['2026-10-01','2026-11-01']).order('employee_id').order('payroll_month').range(from,from+999)
+   const {data,error}=await admin.from('monthly_payroll').select('employee_id,payroll_month,fields')
+    .order('employee_id').order('payroll_month').range(from,from+999)
    if(error)throw Error('Monthly payslips unavailable')
    rows.push(...data)
    if(data.length<1000)return rows
