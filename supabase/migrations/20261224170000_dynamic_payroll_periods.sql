@@ -65,40 +65,12 @@ grant update on public.monthly_payroll to service_role;
 revoke all on function public.save_employee_payroll_month(uuid,date,jsonb,jsonb,uuid) from public, anon, authenticated;
 grant execute on function public.save_employee_payroll_month(uuid,date,jsonb,jsonb,uuid) to service_role;
 
--- Allow the existing batch workflow to use any valid payroll month.
-create or replace function public.publish_monthly_payroll(p_month date, p_rows jsonb, p_actor uuid)
-returns integer language plpgsql security invoker set search_path = '' as $$
-declare inserted integer;
-begin
-  if not exists (select 1 from public.user_roles where user_id = p_actor and role = 'hr_admin') then
-    raise exception 'HR administrator access required';
-  end if;
-  if p_month is null or p_month < date '0001-01-01' or extract(day from p_month) <> 1 then
-    raise exception 'Invalid payroll month';
-  end if;
-  if p_rows is null or jsonb_typeof(p_rows) <> 'array' then
-    raise exception 'Invalid payroll rows';
-  end if;
-  if jsonb_array_length(p_rows) not between 1 and 2000 then
-    raise exception 'Invalid payroll row count';
-  end if;
-  perform pg_catalog.pg_advisory_xact_lock(260611, (p_month - date '2000-01-01'));
-  if exists (select 1 from public.monthly_payroll where payroll_month = p_month) then
-    raise exception 'This payroll month is already published';
-  end if;
-  insert into public.monthly_payroll(employee_id, payroll_month, fields)
-    select r.employee_id, p_month, r.fields
-    from jsonb_to_recordset(p_rows) as r(employee_id uuid, fields jsonb);
-  get diagnostics inserted = row_count;
-  return inserted;
-end;
-$$;
-revoke all on function public.publish_monthly_payroll(date,jsonb,uuid) from public, anon, authenticated;
-grant execute on function public.publish_monthly_payroll(date,jsonb,uuid) to service_role;
-
-create or replace function public.apply_payroll_cycle(
-  p_month date, p_actor uuid, p_employees jsonb, p_new jsonb, p_changes jsonb, p_rows jsonb
-) returns jsonb language plpgsql security invoker set search_path = '' as $$
+-- Preserve the production batch workflow while allowing any valid payroll month.
+CREATE OR REPLACE FUNCTION public.apply_payroll_cycle(p_month date, p_actor uuid, p_employees jsonb, p_new jsonb, p_changes jsonb, p_rows jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
 declare
   item jsonb;
   employee public.employees%rowtype;
@@ -112,17 +84,16 @@ declare
   leaving date;
   changed integer := 0;
   published integer;
+  existing_month boolean;
 begin
-  if not exists (select 1 from public.user_roles where user_id=p_actor and role='hr_admin') then
+  if not exists (select 1 from public.user_roles where user_id=p_actor and role in ('hr_admin','hr_admin_limited')) then
     raise exception 'HR administrator access required';
   end if;
-  if p_month is null or p_month < date '0001-01-01' or extract(day from p_month) <> 1 then
+  if p_month is null or extract(day from p_month) <> 1 then
     raise exception 'Invalid payroll month';
   end if;
-  perform pg_catalog.pg_advisory_xact_lock(260611, p_month - date '2000-01-01');
-  if exists (select 1 from public.monthly_payroll where payroll_month=p_month) then
-    raise exception 'This payroll month is already published';
-  end if;
+  perform pg_catalog.pg_advisory_xact_lock(260611, p_month - date '2026-10-01');
+  existing_month := exists (select 1 from public.monthly_payroll where payroll_month=p_month);
   lock table public.employees in share row exclusive mode;
   for item in select value from jsonb_array_elements(p_employees) loop
     reference := item->>'reference';
@@ -143,6 +114,7 @@ begin
             regexp_replace(lower(item->>'name'),'[^a-z0-9]','','g')) then
       raise exception 'Possible duplicate new employee';
     end if;
+    item:=jsonb_set(item,'{designation}',to_jsonb(hrms_private.register_bulk_designation(item->>'designation')));
     insert into public.employees(employee_no,full_name,designation,employment_state)
       values (nextval('public.employee_number_sequence')::text,btrim(item->>'name'),btrim(item->>'designation'),'active')
       returning * into employee;
@@ -186,7 +158,7 @@ begin
           profile=jsonb_set(coalesce(employee_details.profile,'{}'::jsonb),array[field_name],
             to_jsonb(case when field_name='notes' then concat_ws(E'\n\n',nullif(employee_details.profile->>'notes',''),new_value) else new_value end)),
           updated_at=now()
-        where employee_details.profile->>field_name is distinct from new_value;
+        where case when field_name='notes' then strpos(coalesce(employee_details.profile->>'notes',''),new_value)=0 else employee_details.profile->>field_name is distinct from new_value end;
       if found then changed := changed+1; end if;
     else
       raise exception 'Unsupported employee change';
@@ -197,9 +169,53 @@ begin
     if employee_id_value is null then raise exception 'Payroll employee missing'; end if;
     slips := slips || jsonb_build_array(jsonb_build_object('employee_id',employee_id_value,'fields',item->'fields'));
   end loop;
-  published := public.publish_monthly_payroll(p_month,slips,p_actor);
+  if existing_month then
+    if jsonb_array_length(p_new)<>0 or
+       (select count(*) from public.monthly_payroll where payroll_month=p_month)<>jsonb_array_length(slips) or
+       (select count(distinct value->>'employee_id') from jsonb_array_elements(slips))<>jsonb_array_length(slips) or
+       exists (select 1 from jsonb_array_elements(slips) s
+        left join public.monthly_payroll mp on mp.payroll_month=p_month and mp.employee_id=(s.value->>'employee_id')::uuid
+        where (mp.fields-'new_card'::text) is distinct from ((s.value->'fields')-'new_card'::text)) then
+      raise exception 'Workbook pay figures differ from published payroll';
+    end if;
+    published := 0;
+  else
+    published := public.publish_monthly_payroll(p_month,slips,p_actor);
+  end if;
   return jsonb_build_object('published',published,'changed',changed,'created',generated);
 end;
-$$;
-revoke all on function public.apply_payroll_cycle(date,uuid,jsonb,jsonb,jsonb,jsonb) from public,anon,authenticated;
-grant execute on function public.apply_payroll_cycle(date,uuid,jsonb,jsonb,jsonb,jsonb) to service_role;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.publish_monthly_payroll(p_month date, p_rows jsonb, p_actor uuid)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare inserted integer;
+begin
+  if not exists (select 1 from public.user_roles where user_id = p_actor and role in ('hr_admin','hr_admin_limited')) then
+    raise exception 'HR administrator access required';
+  end if;
+  if p_month is null or extract(day from p_month) <> 1 then
+    raise exception 'Invalid payroll month';
+  end if;
+  if p_rows is null or jsonb_typeof(p_rows) <> 'array' then
+    raise exception 'Invalid payroll rows';
+  end if;
+  if jsonb_array_length(p_rows) not between 1 and 2000 then
+    raise exception 'Invalid payroll row count';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(260611, (p_month - date '2026-10-01'));
+  if exists (select 1 from public.monthly_payroll where payroll_month = p_month) then
+    raise exception 'This payroll month is already published';
+  end if;
+  insert into public.monthly_payroll(employee_id, payroll_month, fields)
+    select r.employee_id, p_month, r.fields
+    from jsonb_to_recordset(p_rows) as r(employee_id uuid, fields jsonb);
+  get diagnostics inserted = row_count;
+  return inserted;
+end;
+$function$
+;
+
