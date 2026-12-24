@@ -10,9 +10,10 @@ import {useTableSort} from '../sortable-table'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {browserDb} from '../../lib/supabase'
 import MoneyInput from '../money-input'
+import PayrollPeriodEditor from './payroll-period-editor'
 import {formatMoneyField,isMoneyField} from '../../lib/money'
 import {emailRecipients} from '../../lib/employee-emails'
-import {sections,fieldKey,payrollFields,payrollProfileFields,payrollPeriodLabel} from './field-config'
+import {sections,fieldKey,payrollFields,payrollProfileFields} from './field-config'
 import {reportingLabel,occupantLabel,type Hierarchy} from '../../lib/ess-profile'
 const retailStoreIds=new Set(['ISB-F10','KHI-KYB','LHE-DHA','LHE-DML','LHE-GUL','LHE-PKG'])
 type PositionOption={id:number;position_code:string|null;department_id:number;designation_id:number;title:string;location:string|null;reports_to_position_id:number|null;archived_at:string|null}
@@ -32,32 +33,7 @@ export default function Directory({email,canEditOrgChart=true}:{email:string;can
  const [selected,setSelected]=useState<Employee|null>(null),[adding,setAdding]=useState(false),[tab,setTab]=useState('core'),[values,setValues]=useState<Record<string,string>>({}),[detail,setDetail]=useState<Detail>({profile:{},payroll_sep_2026:{}}),[busy,setBusy]=useState(false)
  const [originalProfile,setOriginalProfile]=useState<Detail['profile']>({})
  const [detailsReady,setDetailsReady]=useState(false)
- const [octoberGross,setOctoberGross]=useState<{employeeId:string;amount:string|null;failed:boolean}|null>(null)
- const salaryEmployeeId=selected?.id
- useEffect(()=>{
-  if(!salaryEmployeeId||tab!=='salary')return
-  let current=true
-  setOctoberGross(null)
-  void (async()=>{
-   try{
-    const {data,error}=await browserDb().rpc('employee_history_sources',{target:salaryEmployeeId})
-    if(!current)return
-    const october=data?.find((row:{source:string;period_from:string})=>row.source==='Monthly payroll (PKR)'&&row.period_from==='2026-10-01')
-    setOctoberGross({employeeId:salaryEmployeeId,amount:october?.details?.['Gross Salary']??null,failed:!!error})
-   }catch{
-    if(current)setOctoberGross({employeeId:salaryEmployeeId,amount:null,failed:true})
-   }
-  })()
-  return ()=>{current=false}
- },[salaryEmployeeId,tab])
  const agreedGross=detail.profile.gross_salary_month_pkr??''
- const october=octoberGross?.employeeId===salaryEmployeeId?octoberGross:null
- const grossAmount=(value:string|null)=>{
-  const digits=value?.replace(/,/g,'').trim()
-  return digits&&Number.isFinite(Number(digits))?Math.round(Number(digits)*100):null
- }
- const agreedGrossCents=grossAmount(agreedGross)
- const octoberGrossCents=grossAmount(october?.amount??null)
  const [profileOptions,setProfileOptions]=useState<ProfileOptions|null>(null)
  const [designationOptions,setDesignationOptions]=useState<DesignationOption[]>([])
  const [subDepartmentRegister,setSubDepartmentRegister]=useState<SubDepartmentOption[]>([])
@@ -235,7 +211,7 @@ export default function Directory({email,canEditOrgChart=true}:{email:string;can
  const emailChanged=!!selected&&['email','personal_email'].some(key=>
   (profile[key]??'').trim().toLowerCase()!==(originalProfile[key]??'').trim().toLowerCase()
  )
- const d=await db.from('employee_details').upsert({employee_id:resultId,profile,payroll_sep_2026:detail.payroll_sep_2026},{onConflict:'employee_id'});setBusy(false);if(d.error){setError('Core record saved, but extended details failed: '+d.error.message);return}const isNew=adding;close();setNotice(emailChanged?'':'Employee saved');setCheck(emailChanged?'Employee saved. Work or personal email changed. Review the sign-in email in Credentials and decide whether it should change too.':'');await refresh();if(isNew&&resultId){const ok=await createLogin(resultId);setNotice(ok?'Employee saved and login created.':'');if(!ok)setCheck('Employee saved. Login pending: see the reason above.')}}
+ const d=await db.from('employee_details').upsert({employee_id:resultId,profile},{onConflict:'employee_id'});setBusy(false);if(d.error){setError('Core record saved, but extended details failed: '+d.error.message);return}const isNew=adding;close();setNotice(emailChanged?'':'Employee saved');setCheck(emailChanged?'Employee saved. Work or personal email changed. Review the sign-in email in Credentials and decide whether it should change too.':'');await refresh();if(isNew&&resultId){const ok=await createLogin(resultId);setNotice(ok?'Employee saved and login created.':'');if(!ok)setCheck('Employee saved. Login pending: see the reason above.')}}
  async function execute(){if(!action)return;setBusy(true);setError('');const db=browserDb();const r=action.type==='delete'?await db.rpc('delete_employee_error',{p_employee_id:action.row.id,p_confirmation:confirm,p_reason:reason}):await db.rpc('set_employee_state_with_date',{p_employee_id:action.row.id,p_new_state:action.type==='deactivate'?'inactive':'active',p_reason:reason,p_leaving_date:action.type==='deactivate'?leavingDate:null});setBusy(false);if(r.error){setError(r.error.message);return}setNotice(action.type==='delete'?'Employee deleted with audit record':'Status updated');close();await refresh()}
  async function logout(){await browserDb().auth.signOut();window.location.href='/login'}
  const calculatedConfirmationDate=confirmationDate(detail.profile.date_of_joining??'',detail.profile.probation??'')
@@ -302,20 +278,10 @@ export default function Directory({email,canEditOrgChart=true}:{email:string;can
  <fieldset>
  <legend>Agreed Salary</legend>
  <label>Monthly Gross Salary (PKR)<MoneyInput value={agreedGross} onChange={value=>editField('gross_salary_month_pkr',value,'profile')}/></label>
- {selected&&<p className={agreedGrossCents!==null&&octoberGrossCents!==null&&agreedGrossCents!==octoberGrossCents?'error':'muted'} role="status">
-  {!october?'Checking October 2026 payroll…':october.failed?'October 2026 payroll could not be loaded.':octoberGrossCents===null?'October 2026 Gross/Fixed Salary is unavailable.':
-   'October 2026 Gross/Fixed Salary: PKR '+formatMoneyField('gross_fixed_salary_rs',october.amount??'')+
-   (agreedGrossCents===null?' (agreed monthly salary missing)':agreedGrossCents!==octoberGrossCents?' (differs from agreed monthly salary)':' (matches agreed monthly salary)')}
- </p>}
  </fieldset>
- <h3>Salary Slip  |  {payrollPeriodLabel}</h3>
- <fieldset>
- <legend>Payroll Details</legend>
- {payrollFields.filter(label=>!payrollProfileFields.has(label)&&label!=='New Card #').map(label=>{
-  const key=fieldKey(label)
-  return <label key={key}>{label}<input readOnly value={formatMoneyField(key,detail.payroll_sep_2026[key])}/></label>
- })}
- </fieldset></>}{tab==='core'?<>
+ {selected?<PayrollPeriodEditor key={selected.id+'-salary'} employee={selected.id} agreedGross={agreedGross}/>:<p>Save the employee before entering payroll.</p>}
+ </>}{tab==='current-payroll'&&(selected?<PayrollPeriodEditor key={selected.id+'-payroll'} employee={selected.id} agreedGross={agreedGross}/>:<p>Save the employee before entering payroll.</p>)}
+ {tab==='core'?<>
   <label>Full Name<input required value={values.full_name??''} onChange={e=>setValues(v=>({...v,full_name:e.target.value}))}/></label>
   {canEditOrgChart&&<>
   <label>Sub-department<SearchableSelect value={departmentFilter} disabled={busy||!positionListReady} onChange={e=>{setDepartmentFilter(e.target.value);setPositionId('');closePositionPicker()}}>
@@ -379,7 +345,7 @@ export default function Directory({email,canEditOrgChart=true}:{email:string;can
   </select></label>
  </>:null}{tab==='core'&&<h3>Employment</h3>}{(tab==='core'
  ? [employmentFields[0],employmentFields[1],employmentFields[4],employmentFields[2],employmentFields[3]].map(([key,label])=>({key,label:key==='work_location_mobility'?'Work Type':key==='employment_type'?'Employment Type':label}))
- : sections.filter(s=>s.key===tab).flatMap(s=>s.key==='background'?[...s.labels,'Highest Qualification Level']:[...s.labels]).map(label=>({key:fieldKey(label),label}))
+ : sections.filter(s=>s.key===tab&&s.key!=='current-payroll').flatMap(s=>s.key==='background'?[...s.labels,'Highest Qualification Level']:[...s.labels]).map(label=>({key:fieldKey(label),label}))
  ).map(({key,label})=>{
  if(key==='new_card')return <label key={key}>Card/Old ID#<input value={detail.profile.new_card??detail.payroll_sep_2026.new_card??''} onChange={event=>editField('new_card',event.target.value,'profile')}/></label>
  const group=tab==='current-payroll'?'payroll_sep_2026':'profile';if(group==='payroll_sep_2026'&&payrollProfileFields.has(label)){
