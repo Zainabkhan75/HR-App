@@ -1,5 +1,3 @@
-export const legacySeptember = '2026-09-01'
-
 export function validPayrollMonth(value: string): boolean {
  return /^\d{4}-(0[1-9]|1[0-2])-01$/.test(value)
 }
