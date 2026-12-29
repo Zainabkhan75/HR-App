@@ -283,6 +283,8 @@ export default function Directory({email,canEditOrgChart=true}:{email:string;can
  </>}{tab==='current-payroll'&&(selected?<PayrollPeriodEditor key={selected.id+'-payroll'} employee={selected.id} agreedGross={agreedGross}/>:<p>Save the employee before entering payroll.</p>)}
  {tab==='core'?<>
   <label>Full Name<input required value={values.full_name??''} onChange={e=>setValues(v=>({...v,full_name:e.target.value}))}/></label>
+  <label>Religion<input value={detail.profile.religion??''} disabled={busy||!detailsReady} onChange={e=>editField('religion',e.target.value,'profile')}/></label>
+  <label>Father's Name<input value={detail.profile.father_name??''} disabled={busy||!detailsReady} onChange={e=>editField('father_name',e.target.value,'profile')}/></label>
   {canEditOrgChart&&<>
   <label>Sub-department<SearchableSelect value={departmentFilter} disabled={busy||!positionListReady} onChange={e=>{setDepartmentFilter(e.target.value);setPositionId('');closePositionPicker()}}>
    <option value="">Select sub-department</option>
